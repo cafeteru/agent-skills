@@ -8,7 +8,7 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 
 ## Install
 
-Clone the repository, then copy the skills to the folder that your assistant reads:
+Clone the repository, then link each skill into the folder that your assistant reads:
 
 | Assistant | Folder for all your projects |
 | --- | --- |
@@ -18,27 +18,33 @@ Clone the repository, then copy the skills to the folder that your assistant rea
 
 These are the documented folders as of December 2026.
 
-Linux, macOS, Termux or Git Bash:
+If you installed a skill before by copying it, delete that copy first.
+
+Linux, macOS or Termux:
 
 ```sh
 git clone https://github.com/cafeteru/agent-skills.git
 mkdir -p ~/.claude/skills
-cp -r agent-skills/skills/* ~/.claude/skills/
+ln -s "$PWD/agent-skills/skills/session-review" ~/.claude/skills/session-review
 ```
 
-PowerShell:
+Windows, in PowerShell (`ln -s` in Git Bash may copy instead of linking):
 
 ```powershell
 git clone https://github.com/cafeteru/agent-skills.git
 New-Item -ItemType Directory -Force "$HOME\.claude\skills"
-Copy-Item -Recurse -Force agent-skills\skills\* "$HOME\.claude\skills\"
+New-Item -ItemType Junction -Path "$HOME\.claude\skills\session-review" -Target "$PWD\agent-skills\skills\session-review"
 ```
 
-To update, run `git pull` in the clone and copy again.
+Keep the clone on `main` and do not move it. To update, run `git pull` in it.
+
+If your assistant does not find a linked skill, copy the folder instead, and copy it again after each update.
 
 ## Use
 
 Ask for it at the end of a session, or run `/session-review` in Claude Code.
+
+Lessons about a project stay in that project. Lessons about the skill itself come back here as pull requests, one per lesson, which you review and merge.
 
 ## License
 

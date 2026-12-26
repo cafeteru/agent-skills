@@ -41,7 +41,7 @@ Find the instruction files that the project really has, then match:
 
 ## 3. Ask before editing
 
-Answer in the user's language. Show at most five proposals, the most useful first:
+Answer in the user's language. Show at most five proposals, the most useful first. Group small fixes to the same file into one. If more qualify, say how many are left and show them on request.
 
 | # | File | Change | What happened in this session |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Give the exact text to add, replace or delete when it is short. Then ask which o
 - Apply only the approved proposals, in the language and style of each file.
 - Follow the project's rules for branches and commits. Without any, leave the changes uncommitted and say so.
 - Check that the paths, commands and names mentioned exist.
-- Push or open a pull request only when the user asks.
+- Push or open a pull request only when the user asks. For this skill, follow step 5.
 
 ## 5. Review this skill
 
@@ -66,5 +66,12 @@ Include this file in every review, under the same rule of evidence. For example:
 This file is shared by every project, and its source may be public:
 
 - Keep it general. Never write in it a project name, code, or anything learned about the user or their work.
-- The installed file may be a copy. Make the change in a local clone of its source repository, `cafeteru/agent-skills`, and then install it again. If there is no clone, show the change and ask where to make it.
+- Its source is `cafeteru/agent-skills`. Never edit the installed file: it is a copy, or a link to a clone that must stay on `main`. If there is no local clone, show the change and ask where to make it.
 - Keep it under 90 lines. When it would grow past that, merge or remove rules first.
+
+Send each approved lesson as its own pull request:
+
+1. Fetch `origin`, and look for an open pull request with the same idea. If there is one, tell the user instead of opening another.
+2. Create a branch from `origin/main` in a separate worktree, named like `improve/session-review-<topic>`, and make the change there.
+3. Show the diff and the pull request text, which explains the reason in general terms. Push and open it only after the user agrees.
+4. Never merge it. Give the user the link, and say that the installed skill changes only after the merge and an update.
