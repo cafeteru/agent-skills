@@ -1,0 +1,77 @@
+#!/bin/sh
+# Tests of sync.sh, in a temporary clone and a temporary home.
+set -eu
+case $(uname -s) in MINGW*|MSYS*|CYGWIN*) echo "skip skills-sync.sh: use the .ps1 test on Windows"; exit 0 ;; esac
+
+src=$(cd "$(dirname "$0")/.." && pwd -P)
+tmp=$(cd "$(mktemp -d)" && pwd -P)
+trap 'find "$tmp" -type l -delete; rm -rf "$tmp"' EXIT
+repo=$tmp/repo home=$tmp/home
+claude=$home/.claude/skills
+script=$repo/skills/skills-sync/scripts/sync.sh
+failed=0
+
+commit() { git -C "$repo" add -A && git -C "$repo" -c user.name=t -c user.email=t@example.test commit -qm "$1"; }
+run() { HOME=$home sh "$script" "$@" 2>&1 || true; }
+expect() { # label, state, path
+    printf '%s\n' "$out" | grep -q "^$2  *$3" || { echo "FAIL $1: expected $2 $3"; printf '%s\n' "$out"; failed=1; }
+}
+check() { # label, command
+    label=$1; shift
+    "$@" || { echo "FAIL $label"; failed=1; }
+}
+
+mkdir -p "$repo" "$claude" "$tmp/other" "$tmp/bin"
+cp -R "$src/skills" "$repo/"
+git -C "$repo" init -q
+git -C "$repo" symbolic-ref HEAD refs/heads/main
+commit init
+cp -R "$repo/skills/session-review" "$claude/"
+echo edit >> "$claude/session-review/SKILL.md"
+
+out=$(run)
+expect check copy-differs "$claude/session-review"
+expect check missing "$claude/skills-sync"
+check "check changes nothing" test ! -e "$claude/skills-sync"
+
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/ln"
+chmod +x "$tmp/bin/ln"
+out=$(PATH=$tmp/bin:$PATH run --no-pull --replace "$claude/session-review")
+check "failed link keeps the copy" grep -q '^edit$' "$claude/session-review/SKILL.md"
+
+out=$(run --apply --no-pull)
+expect apply linked "$claude/skills-sync"
+expect apply copy-differs "$claude/session-review"
+
+out=$(run --no-pull --replace "$claude/session-review")
+expect replace linked "$claude/session-review"
+check "replace makes a link" test -L "$claude/session-review"
+check "replace keeps a backup" grep -rq '^edit$' "$home/.skills-sync-backup"
+
+out=$(HOME=$home sh "$claude/skills-sync/scripts/sync.sh")
+expect "run through the link" ok "$claude/session-review"
+
+rm "$claude/session-review"
+ln -s "$tmp/other" "$claude/session-review"
+out=$(run)
+expect "foreign link" other-link "$claude/session-review"
+rm "$claude/session-review"
+ln -s "$repo/skills/session-review" "$claude/session-review"
+
+out=$(run --target "$repo/skills")
+check "the clone is not a target" test "${out#*the target is the clone}" != "$out"
+
+touch "$repo/untracked"
+out=$(run --apply --no-pull)
+check "apply stops on changes" test "${out#*has changes}" != "$out"
+rm "$repo/untracked"
+
+git -C "$repo" rm -rq skills/session-review
+commit remove
+out=$(run)
+expect stale stale "$claude/session-review"
+out=$(run --no-pull --replace "$claude/session-review")
+expect "remove stale" removed "$claude/session-review"
+
+[ $failed = 0 ] && echo "ok skills-sync.sh"
+exit $failed

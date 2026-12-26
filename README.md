@@ -47,6 +47,10 @@ Ask for it at the end of a session, or run `/session-review` in Claude Code.
 
 Lessons about a project stay in that project. Lessons about the skill itself come back here as pull requests, one per lesson, which you review and merge.
 
+## Tests
+
+Each skill has tests in `tests/`. CI runs them on Linux, macOS and Windows. The rules to add or change a skill are in [AGENTS.md](AGENTS.md).
+
 ## License
 
 [MIT](LICENSE)
