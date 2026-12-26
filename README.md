@@ -5,10 +5,11 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 | Skill | What it does |
 | --- | --- |
 | [session-review](skills/session-review/SKILL.md) | At the end of a session, proposes improvements to the project's skills and instruction files, and to itself. It edits nothing until you choose. |
+| [skills-sync](skills/skills-sync/SKILL.md) | Installs, updates and checks the links to these skills on your machine. |
 
 ## Install
 
-Clone the repository, then link each skill into the folder that your assistant reads:
+Clone the repository and run the sync script. It links each skill into the folder of the assistants that it finds:
 
 | Assistant | Folder for all your projects |
 | --- | --- |
@@ -18,25 +19,25 @@ Clone the repository, then link each skill into the folder that your assistant r
 
 These are the documented folders as of December 2026.
 
-If you installed a skill before by copying it, delete that copy first.
-
 Linux, macOS or Termux:
 
 ```sh
 git clone https://github.com/cafeteru/agent-skills.git
-mkdir -p ~/.claude/skills
-ln -s "$PWD/agent-skills/skills/session-review" ~/.claude/skills/session-review
+sh agent-skills/skills/skills-sync/scripts/sync.sh --apply
 ```
 
-Windows, in PowerShell (`ln -s` in Git Bash may copy instead of linking):
+Windows, in PowerShell:
 
 ```powershell
 git clone https://github.com/cafeteru/agent-skills.git
-New-Item -ItemType Directory -Force "$HOME\.claude\skills"
-New-Item -ItemType Junction -Path "$HOME\.claude\skills\session-review" -Target "$PWD\agent-skills\skills\session-review"
+pwsh -File agent-skills\skills\skills-sync\scripts\sync.ps1 -Apply
 ```
 
-Keep the clone on `main` and do not move it. To update, run `git pull` in it.
+With Windows PowerShell, replace `pwsh` with `powershell -ExecutionPolicy Bypass`, which allows this one run.
+
+The script does not touch a skill that you installed before by copying it: it reports it. To replace the copy with a link, run it again with `--replace <path>` (`-Replace <path>`). The copy moves to `~/.skills-sync-backup/`.
+
+Keep the clone on `main` and do not move it. To update, ask your assistant to sync the skills, or run the script again with `--apply`.
 
 If your assistant does not find a linked skill, copy the folder instead, and copy it again after each update.
 
