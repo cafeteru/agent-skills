@@ -16,7 +16,7 @@ Clone the repository, then copy the skills to the folder that your assistant rea
 | GitHub Copilot | `~/.copilot/skills/` or `~/.agents/skills/` |
 | Google Antigravity | `~/.gemini/config/skills/` |
 
-These are the documented folders as of December 2026. Only Claude Code has been tried.
+These are the documented folders as of December 2026.
 
 Linux, macOS, Termux or Git Bash:
 
