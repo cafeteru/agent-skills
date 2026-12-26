@@ -20,12 +20,12 @@ jobs:
       - run: for t in tests/*.test.sh; do sh "$t" || exit 1; done
 
   powershell:
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [pwsh, powershell]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - shell: ${{ matrix.shell }}
+      - name: PowerShell 7
+        shell: pwsh
+        run: ./tests/skills-sync.test.ps1
+      - name: Windows PowerShell
+        shell: powershell
         run: ./tests/skills-sync.test.ps1
