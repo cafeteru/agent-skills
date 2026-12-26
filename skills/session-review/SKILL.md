@@ -27,6 +27,7 @@ Find the instruction files that the project really has, then match:
 | --- | --- |
 | Rule for every task, architecture, Git workflow | `AGENTS.md`, `CLAUDE.md` or equivalent |
 | How to do one kind of task | The matching project skill |
+| How to do a task in any project | A personal or shared skill, not the project's |
 | Command, path or trap of one machine | The environment or setup document |
 | Background knowledge of the domain | The matching file in `docs/` |
 | What the project does or how to build it, for people | `README.md` |
