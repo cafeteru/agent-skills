@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -182,13 +183,14 @@ var linePatterns = []struct {
 }
 
 var secretPatterns = []struct {
+	label   string
 	needs   string
 	atLeast int
 	pattern
 }{
-	{".", 2, newPattern(letters+digits+"_-", isWordOr("-"),
+	{jwtLabel, ".", 2, newPattern(letters+digits+"_-", isWordOr("-"),
 		`[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`, word+`\-`)},
-	{"", 0, newPattern("sgA", isWord,
+	{apiKeyLabel, "", 0, newPattern("sgA", isWord,
 		`sk-[A-Za-z0-9_-]{15,}[A-Za-z0-9_]|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}`, word)},
 }
 
@@ -235,50 +237,166 @@ type Sanitizer struct {
 	tokens map[tokenKey]string
 	counts map[string]int
 	issued map[string]bool
+
+	line     int // line of the value being replaced, for the report
+	findings map[string]*finding
 }
 
 func newSanitizer() *Sanitizer {
-	return &Sanitizer{tokens: map[tokenKey]string{}, counts: map[string]int{}, issued: map[string]bool{}}
+	return &Sanitizer{tokens: map[tokenKey]string{}, counts: map[string]int{}, issued: map[string]bool{}, findings: map[string]*finding{}}
 }
 
-func (s *Sanitizer) token(kind, value string) string {
+// token returns the token for a value. The label names it in the report.
+func (s *Sanitizer) token(kind, value, label string) string {
 	key := tokenKey{kind, strings.ToLower(value)}
 	if _, ok := s.tokens[key]; !ok {
 		s.counts[kind]++
 		s.tokens[key] = fmt.Sprintf("[%s_%d]", kind, s.counts[kind])
 		s.issued[s.tokens[key]] = true
 	}
+	if kind == "SECRET" && !placeholder.MatchString(value) && !isUserName(label) {
+		s.record(label, s.tokens[key])
+	}
 	return s.tokens[key]
+}
+
+// placeholder matches values that stand for a secret but do not contain it.
+var placeholder = regexp.MustCompile(`(?i)^(?:\*+|\[?redacted\]?|<[^<>]*>?|\$\{[^}]*\}?|null|nil|none|undefined|true|false|[|>][0-9+-]*)$`)
+
+func isUserName(label string) bool {
+	plain := separators.Replace(strings.ToLower(label[strings.LastIndexAny(label, "./")+1:]))
+	return plain == "user" || plain == "username"
+}
+
+// finding is where the secrets with one name appear.
+type finding struct {
+	label  string
+	tokens []string
+	lines  []int
+}
+
+func (s *Sanitizer) record(label, token string) {
+	found := s.findings[label]
+	if found == nil {
+		found = &finding{label: label}
+		s.findings[label] = found
+	}
+	if !slices.Contains(found.tokens, token) {
+		found.tokens = append(found.tokens, token)
+	}
+	found.lines = append(found.lines, s.line)
+}
+
+const (
+	bearerLabel = "bearer token"
+	urlLabel    = "password in a URL"
+	jwtLabel    = "JWT"
+	apiKeyLabel = "API key"
+)
+
+// cleanLabel protects the report: a name read from the text can itself contain
+// personal data or control characters.
+func cleanLabel(label string) string {
+	switch label {
+	case bearerLabel, urlLabel, jwtLabel, apiKeyLabel:
+		return label
+	}
+	return newSanitizer().Sanitize(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, label))
+}
+
+// report lists the secrets by name and line, never with their values.
+func (s *Sanitizer) report(out io.Writer) {
+	if len(s.findings) == 0 {
+		fmt.Fprintln(out, "No secrets recognized. This does not prove that there are none.")
+		return
+	}
+	var list []*finding
+	for _, found := range s.findings {
+		slices.Sort(found.lines)
+		found.lines = slices.Compact(found.lines)
+		list = append(list, found)
+	}
+	slices.SortFunc(list, func(a, b *finding) int {
+		if a.lines[0] != b.lines[0] {
+			return a.lines[0] - b.lines[0]
+		}
+		return strings.Compare(a.label, b.label)
+	})
+	fmt.Fprintln(out, "Possible secrets to review and change:")
+	const most = 10
+	for _, found := range list {
+		label := cleanLabel(found.label)
+		noun := "line"
+		if len(found.lines) > 1 {
+			noun = "lines"
+		}
+		var numbers []string
+		for _, line := range found.lines[:min(most, len(found.lines))] {
+			numbers = append(numbers, fmt.Sprint(line))
+		}
+		more := ""
+		if extra := len(found.lines) - most; extra > 0 {
+			more = fmt.Sprintf(" and %d more", extra)
+		}
+		tokens := strings.Join(found.tokens[:min(most, len(found.tokens))], " ")
+		if len(found.tokens) > most {
+			tokens += " ..."
+		}
+		fmt.Fprintf(out, "  %s: %s %s%s %s\n", label, noun, strings.Join(numbers, ", "), more, tokens)
+	}
 }
 
 // Sanitize replaces labeled fields first, then values recognized by their format.
 func (s *Sanitizer) Sanitize(text string) string {
-	text = s.redactFields(s.redactJSON(strings.ToValidUTF8(text, "\uFFFD")))
-	text = replaceLines(text, "-", 1, option, s.redactOption)
-	text = replaceLines(text, "-", 1, listOption, s.redactListOption)
-	text = urlPassword.ReplaceAllStringFunc(text, func(match string) string {
-		parts := urlPassword.FindStringSubmatch(match)
-		return parts[1] + s.token("SECRET", parts[2]) + "@"
-	})
+	text = s.redactFields(s.redactYAML(s.redactJSON(strings.ToValidUTF8(text, "\uFFFD"), 1, false)))
+	text = s.replaceLines(text, "-", 1, option, s.redactOption)
+	text = s.replaceLines(text, "-", 1, listOption, s.redactListOption)
+	text = s.redactURLs(text)
 	for _, p := range linePatterns {
-		text = replaceLines(text, p.needs, p.atLeast, p.pattern, func(value string) string {
+		text = s.replaceLines(text, p.needs, p.atLeast, p.pattern, func(value string) string {
 			if p.valid != nil && !p.valid(value) {
 				return value
 			}
-			return s.token(p.kind, value)
+			return s.token(p.kind, value, "")
 		})
 	}
+	rest, line := text, 1
 	text = bearer.replace(text, func(value string) string {
+		// Values arrive in order, so counting continues from the previous one.
+		at := strings.Index(rest, value)
 		scheme := len("Bearer")
-		rest := strings.TrimLeftFunc(value[scheme:], unicode.IsSpace)
-		return value[:len(value)-len(rest)] + s.token("SECRET", value)
+		token := strings.TrimLeftFunc(value[scheme:], unicode.IsSpace)
+		line += strings.Count(rest[:at+len(value)-len(token)], "\n")
+		s.line = line
+		rest = rest[at+len(value):]
+		return value[:len(value)-len(token)] + s.token("SECRET", value, bearerLabel)
 	})
 	for _, p := range secretPatterns {
-		text = replaceLines(text, p.needs, p.atLeast, p.pattern, func(value string) string {
-			return s.token("SECRET", value)
+		text = s.replaceLines(text, p.needs, p.atLeast, p.pattern, func(value string) string {
+			return s.token("SECRET", value, p.label)
 		})
 	}
 	return text
+}
+
+func (s *Sanitizer) redactURLs(text string) string {
+	var out strings.Builder
+	copied, line := 0, 1
+	for _, match := range urlPassword.FindAllStringSubmatchIndex(text, -1) {
+		start, end := match[4], match[5]
+		line += strings.Count(text[copied:start], "\n")
+		s.line = line
+		out.WriteString(text[copied:start])
+		out.WriteString(s.token("SECRET", text[start:end], urlLabel))
+		copied = end
+	}
+	out.WriteString(text[copied:])
+	return out.String()
 }
 
 // redactOption replaces the value only for secrets: names such as --name are
@@ -290,7 +408,10 @@ func (s *Sanitizer) redactOption(text string) string {
 	}
 	rest := strings.TrimLeft(text[space:], " \t")
 	quote, value := unquote(rest)
-	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value) + quote
+	if s.issued[value] {
+		return text
+	}
+	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value, strings.TrimLeft(text[:space], "-")) + quote
 }
 
 func (s *Sanitizer) redactListOption(text string) string {
@@ -301,13 +422,16 @@ func (s *Sanitizer) redactListOption(text string) string {
 	}
 	rest := strings.TrimLeft(text[comma+1:], " \t")
 	quote, value := unquote(rest)
-	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value) + quote
+	if s.issued[value] {
+		return text
+	}
+	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value, name) + quote
 }
 
-func replaceLines(text, needs string, atLeast int, p pattern, redact func(string) string) string {
+func (s *Sanitizer) replaceLines(text, needs string, atLeast int, p pattern, redact func(string) string) string {
 	var out strings.Builder
 	out.Grow(len(text))
-	for len(text) > 0 {
+	for s.line = 1; len(text) > 0; s.line++ {
 		end := strings.IndexByte(text, '\n') + 1
 		if end == 0 {
 			end = len(text)
@@ -322,36 +446,113 @@ func replaceLines(text, needs string, atLeast int, p pattern, redact func(string
 	return out.String()
 }
 
-// span is a JSON value to replace, as offsets in the text.
+// span is a JSON value to replace, as offsets in the text. When kind is empty,
+// value is text that may contain more JSON.
 type span struct {
-	start, end  int
-	kind, value string
+	start, end         int
+	kind, value, label string
 }
 
-// redactJSON reads each JSON object or array in the text. This finds what
-// patterns cannot: values named by another member, and nested values.
-func (s *Sanitizer) redactJSON(text string) string {
-	var spans []span
-	for i := 0; i < len(text); i++ {
-		if text[i] != '{' && text[i] != '[' {
-			continue
-		}
-		decoder := json.NewDecoder(strings.NewReader(text[i:]))
-		var document json.RawMessage
-		if decoder.Decode(&document) == nil {
-			findJSON(document, i, "", &spans)
-			i += int(decoder.InputOffset()) - 1
-		}
-	}
+// redactJSON reads each JSON object or array in the text, also inside strings.
+// This finds what patterns cannot: values named by another member, and nested
+// values. Line numbers start at line, and stay there when fixed is true.
+func (s *Sanitizer) redactJSON(text string, line int, fixed bool) string {
 	var out strings.Builder
 	copied := 0
-	for _, found := range spans {
-		out.WriteString(text[copied:found.start])
-		out.WriteString(`"` + s.token(found.kind, strings.TrimSpace(found.value)) + `"`)
-		copied = found.end
+	for i := 0; i < len(text); i++ {
+		inString := text[i] == '"' && i+1 < len(text) && (text[i+1] == '{' || text[i+1] == '[')
+		if text[i] != '{' && text[i] != '[' && !inString {
+			continue
+		}
+		document, ok := decodeJSON(text[i:])
+		if !ok {
+			continue
+		}
+		var spans []span
+		findJSON(document, i, "", "", &spans)
+		for _, found := range spans {
+			end := min(found.end, len(text))
+			if !fixed {
+				line += strings.Count(text[copied:found.start], "\n")
+			}
+			out.WriteString(text[copied:found.start])
+			copied = found.start
+			s.line = line
+			if found.kind != "" {
+				out.WriteString(`"` + s.token(found.kind, strings.TrimSpace(found.value), found.label) + `"`)
+				copied = end
+			} else if inner := s.redactJSON(found.value, line, true); inner != found.value {
+				out.WriteString(encodeString(inner))
+				copied = end
+			}
+		}
+		i = min(i+len(document), len(text)) - 1
 	}
 	out.WriteString(text[copied:])
 	return out.String()
+}
+
+func encodeString(text string) string {
+	var out strings.Builder
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(text) // a string always encodes
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// decodeJSON returns the JSON value at the start of text. When the text ends too
+// soon, it returns a completed copy, which can be longer than the text.
+func decodeJSON(text string) (json.RawMessage, bool) {
+	var document json.RawMessage
+	err := json.NewDecoder(strings.NewReader(text)).Decode(&document)
+	if err == nil {
+		return document, true
+	}
+	if err != io.ErrUnexpectedEOF {
+		return nil, false
+	}
+	var closers []byte
+	quoted := false
+	escape := len(text) // where an escape sequence that may be incomplete starts
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quoted && c == '\\':
+			escape = i
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{':
+			closers = append(closers, '}')
+		case c == '[':
+			closers = append(closers, ']')
+		case (c == '}' || c == ']') && len(closers) > 0:
+			closers = closers[:len(closers)-1]
+		}
+	}
+	end := ""
+	for i := len(closers) - 1; i >= 0; i-- {
+		end += string(closers[i])
+	}
+	if quoted {
+		for _, start := range []string{text, text[:escape]} {
+			for _, middle := range []string{`"`, `":null`} {
+				if candidate := start + middle + end; json.Valid([]byte(candidate)) {
+					return json.RawMessage(candidate), true
+				}
+			}
+		}
+		return nil, false
+	}
+	partial := strings.TrimRight(text, "abcdefghijklmnopqrstuvwxyzE0123456789+-.")
+	for _, start := range []string{text, partial} {
+		for _, middle := range []string{"", "null", ":null", `"":null`} {
+			if candidate := start + middle + end; json.Valid([]byte(candidate)) {
+				return json.RawMessage(candidate), true
+			}
+		}
+	}
+	return nil, false
 }
 
 type member struct {
@@ -382,28 +583,28 @@ func members(document json.RawMessage, base int) []member {
 }
 
 // findJSON collects the values to redact. A kind that is not empty applies to
-// every string and number below.
-func findJSON(value json.RawMessage, offset int, kind string, spans *[]span) {
+// every string and number below, and label names them in the report.
+func findJSON(value json.RawMessage, offset int, kind, label string, spans *[]span) {
 	switch value[0] {
 	case '{', '[':
 	case 't', 'f', 'n':
 		return
 	default:
-		if kind == "" {
+		if kind == "" && value[0] != '"' {
 			return
 		}
 		content := string(value)
 		if value[0] == '"' && json.Unmarshal(value, &content) != nil {
 			return
 		}
-		if content != "" {
-			*spans = append(*spans, span{offset, offset + len(value), kind, content})
+		if kind != "" && content != "" || strings.ContainsAny(content, "{[") {
+			*spans = append(*spans, span{offset, offset + len(value), kind, content, label})
 		}
 		return
 	}
 	list := members(value, offset)
 	// {"name": "DB_PASSWORD", "value": "..."} and {"kind": "Secret", "data": {}}.
-	named, secret := "", false
+	named, name, secret := "", "", false
 	for _, item := range list {
 		var content string
 		if json.Unmarshal(item.value, &content) != nil {
@@ -412,25 +613,150 @@ func findJSON(value json.RawMessage, offset int, kind string, spans *[]span) {
 		switch strings.ToLower(item.key) {
 		case "name", "key":
 			if found, ok := kindOf(content[strings.LastIndexByte(content, '.')+1:]); ok {
-				named = found
+				named, name = found, content
 			}
 		case "kind":
 			secret = content == "Secret"
 		}
 	}
 	for _, item := range list {
-		itemKind := kind
+		itemKind, itemLabel := kind, strings.TrimPrefix(label+"/"+item.key, "/")
+		if item.key == "" {
+			itemLabel = label
+		}
 		if found, ok := kindOf(item.key[strings.LastIndexByte(item.key, '.')+1:]); ok && itemKind == "" {
 			itemKind = found
 		}
 		if strings.EqualFold(item.key, "value") && named != "" {
-			itemKind = named
+			itemKind, itemLabel = named, name
 		}
 		if secret && (item.key == "data" || item.key == "stringData") {
 			itemKind = "SECRET"
 		}
-		findJSON(item.value, item.offset, itemKind, spans)
+		var content string
+		if json.Unmarshal(item.value, &content) == nil && isNameOfSecret(item.key, content) {
+			itemKind = kind
+		}
+		if itemKind == "" {
+			itemLabel = "" // the path matters only below a sensitive name
+		}
+		findJSON(item.value, item.offset, itemKind, itemLabel, spans)
 	}
+}
+
+var (
+	yamlSecret = regexp.MustCompile(`^[ -]*kind: *["']?Secret["']?\s*$`)
+	yamlMember = regexp.MustCompile(`^( *(?:- +)*)["']?([A-Za-z0-9_./-]+)["']? *:(?: +(.*?))?[ \t\r]*$`)
+	yamlBlock  = regexp.MustCompile(`^[|>][0-9+-]*$`)
+)
+
+// redactYAML works by lines and indentation. It covers name and value pairs,
+// block values and the data of a Kubernetes Secret.
+func (s *Sanitizer) redactYAML(text string) string {
+	lines := strings.SplitAfter(text, "\n")
+	secretUntil := 0
+	var block, data, pair struct {
+		active      bool
+		indent      int
+		kind, label string
+	}
+	for i, full := range lines {
+		s.line = i + 1
+		if i >= secretUntil {
+			// Each document is a Secret or not as a whole: kind can come last.
+			data.active = false
+			end, secret := i, false
+			for ; end < len(lines) && (end == i || !strings.HasPrefix(lines[end], "---")); end++ {
+				secret = secret || strings.Contains(lines[end], "Secret") && yamlSecret.MatchString(lines[end])
+			}
+			secretUntil = end
+			data.kind = ""
+			if secret {
+				data.kind = "SECRET"
+			}
+		}
+		line := strings.TrimRight(full, "\r\n")
+		content := strings.TrimLeft(line, " ")
+		if content == "" {
+			continue
+		}
+		indent := len(line) - len(content)
+		if block.active && indent > block.indent {
+			lines[i] = full[:indent] + s.token(block.kind, strings.TrimSpace(content), block.label) + full[len(line):]
+			continue
+		}
+		block.active = false
+		if !strings.Contains(line, ": ") && !strings.HasSuffix(strings.TrimRight(line, " \t"), ":") {
+			continue
+		}
+		match := yamlMember.FindStringSubmatchIndex(line)
+		if match == nil {
+			continue
+		}
+		indent = match[3]
+		key, value, start := line[match[4]:match[5]], "", len(line)
+		if match[6] >= 0 {
+			start = match[6]
+			value = line[start:match[7]]
+		}
+		if data.active && indent <= data.indent {
+			data.active = false
+		}
+		if strings.Contains(line[:indent], "-") || indent != pair.indent {
+			pair.active = false
+		}
+		kind, label := "", key
+		plainKey := key[strings.LastIndexByte(key, '.')+1:]
+		switch {
+		case data.active:
+			kind = "SECRET"
+		case data.kind != "" && (key == "data" || key == "stringData"):
+			if value == "" {
+				data.active, data.indent = true, indent
+				continue
+			}
+			kind = "SECRET"
+		case strings.EqualFold(key, "value") && pair.active:
+			kind, label = pair.kind, pair.label
+		case strings.EqualFold(key, "name") || strings.EqualFold(key, "key"):
+			name := strings.Trim(value, `"',`)
+			if found, ok := kindOf(name[strings.LastIndexByte(name, '.')+1:]); ok {
+				pair.active, pair.indent, pair.kind, pair.label = true, indent, found, name
+			}
+			continue
+		}
+		if yamlBlock.MatchString(value) {
+			if kind == "" {
+				kind, _ = kindOf(plainKey)
+			}
+			if kind != "" {
+				block.active, block.indent, block.kind, block.label = true, indent, kind, label
+			}
+			continue
+		}
+		if kind == "" || value == "" {
+			continue
+		}
+		comma := ""
+		if strings.HasSuffix(value, `",`) {
+			comma, value = ",", value[:len(value)-1]
+		}
+		quote, plain := unquote(value)
+		if plain == "" || s.issued[plain] || s.redacted(plain) {
+			continue
+		}
+		lines[i] = line[:start] + quote + s.token(kind, plain, label) + quote + comma + full[len(line):]
+	}
+	return strings.Join(lines, "")
+}
+
+// startsWithToken reports whether the whole value at the start of text is a token.
+func (s *Sanitizer) startsWithToken(text string) bool {
+	if text == "" || text[0] != '[' {
+		return false
+	}
+	end := strings.IndexByte(text, ']') + 1
+	return end > 0 && s.issued[text[:end]] && valueEnds(text, end)
 }
 
 // redacted reports whether text starts with a JSON object or array in which
@@ -439,12 +765,12 @@ func (s *Sanitizer) redacted(text string) bool {
 	if text == "" || text[0] != '{' && text[0] != '[' {
 		return false
 	}
-	var document json.RawMessage
-	if json.NewDecoder(strings.NewReader(text)).Decode(&document) != nil {
+	document, ok := decodeJSON(text)
+	if !ok {
 		return false
 	}
 	var leaves []span
-	findJSON(document, 0, "SECRET", &leaves)
+	findJSON(document, 0, "SECRET", "", &leaves)
 	for _, leaf := range leaves {
 		if !s.issued[leaf.value] {
 			return false
@@ -457,7 +783,7 @@ func (s *Sanitizer) redacted(text string) bool {
 func (s *Sanitizer) redactFields(text string) string {
 	var out strings.Builder
 	out.Grow(len(text))
-	pos := 0
+	pos, line := 0, 1
 	for next := 0; next < len(text); {
 		offset := strings.IndexAny(text[next:], ":=")
 		if offset < 0 {
@@ -465,7 +791,7 @@ func (s *Sanitizer) redactFields(text string) string {
 		}
 		separator := next + offset
 		next = separator + 1
-		kind, ok := fieldBefore(text, pos, separator)
+		name, kind, ok := fieldBefore(text, pos, separator)
 		if !ok {
 			continue
 		}
@@ -477,11 +803,20 @@ func (s *Sanitizer) redactFields(text string) string {
 		if s.issued[value] {
 			continue // already redacted as JSON
 		}
-		if s.redacted(text[start:]) {
+		if s.redacted(text[start:]) || s.startsWithToken(text[start:]) {
 			continue
 		}
+		if isNameOfSecret(name, value) {
+			continue // "name": "DB_PASSWORD" says which secret it is
+		}
+		line += strings.Count(text[pos:start], "\n")
+		s.line = line
 		out.WriteString(text[pos:start])
-		out.WriteString(quote + s.token(kind, strings.TrimSpace(value)) + quote)
+		out.WriteString(quote + s.token(kind, strings.TrimSpace(value), name) + quote)
+		// Keep the line breaks, so that line numbers match the original.
+		breaks := strings.Count(text[start:end], "\n")
+		out.WriteString(strings.Repeat("\n", breaks))
+		line += breaks
 		pos, next = end, end
 	}
 	out.WriteString(text[pos:])
@@ -505,15 +840,27 @@ func backslashes(text string, i int) int {
 	return len(text[i:]) - len(strings.TrimLeft(text[i:], `\`))
 }
 
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// isNameOfSecret reports whether a field called name holds the name of a secret,
+// as in an environment variable, and not the name of a person.
+func isNameOfSecret(field, value string) bool {
+	if !strings.EqualFold(field[strings.LastIndexByte(field, '.')+1:], "name") || !plainName.MatchString(value) {
+		return false
+	}
+	kind, _ := kindOf(value[strings.LastIndexByte(value, '.')+1:])
+	return kind == "SECRET"
+}
+
 // fieldBefore reads the field name that ends at separator, not going before limit.
-func fieldBefore(text string, limit, separator int) (string, bool) {
+func fieldBefore(text string, limit, separator int) (name, kind string, ok bool) {
 	end := limit + len(strings.TrimRightFunc(text[limit:separator], unicode.IsSpace))
 	// The quote includes its backslashes when the text is escaped JSON.
 	quote := ""
 	if end > limit && isQuote(text[end-1]) {
-		name := strings.TrimRight(text[limit:end-1], `\`)
-		quote = text[limit+len(name) : end]
-		end = limit + len(name)
+		before := strings.TrimRight(text[limit:end-1], `\`)
+		quote = text[limit+len(before) : end]
+		end = limit + len(before)
 	}
 	start := end
 	for start > limit {
@@ -527,28 +874,29 @@ func fieldBefore(text string, limit, separator int) (string, bool) {
 		// Command-line options, such as --password=value.
 		start += len(text[start:end]) - len(strings.TrimLeft(text[start:end], "-"))
 	}
+	name = text[start:end]
 	segments := strings.Split(text[start:end], ".")
 	last := len(segments) - 1
-	kind, ok := kindOf(segments[last])
+	kind, ok = kindOf(segments[last])
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	for _, segment := range segments[:last] {
 		if !isPlainName(segment) {
-			return "", false
+			return "", "", false
 		}
 	}
 	if quote != "" {
 		if !strings.HasSuffix(text[limit:start], quote) {
-			return "", false
+			return "", "", false
 		}
 		start -= len(quote)
 	}
 	if len(quote) > 1 || start > 0 && text[start-1] == '-' && quote == "" {
-		return kind, true
+		return name, kind, true
 	}
 	before, size := utf8.DecodeLastRuneInString(text[:start])
-	return kind, size == 0 || !isKeyRune(before)
+	return name, kind, size == 0 || !isKeyRune(before)
 }
 
 // valueAfter finds the value that follows a separator.
@@ -568,8 +916,8 @@ func valueAfter(text string, from int) (start, end int, ok bool) {
 
 func valueAt(text string, start int) (int, bool) {
 	if start < len(text) && isQuote(text[start]) {
-		if end, ok := closingQuote(text, start); ok && valueEnds(text, end) {
-			return end, true
+		if end, ok := closingQuote(text, start); ok {
+			return joinedEnd(text, end, otherQuote(text[start])), true
 		}
 	}
 	if end, ok := closingEscapedQuote(text, start); ok {
@@ -619,12 +967,28 @@ func closingEscapedQuote(text string, start int) (int, bool) {
 		}
 		// Quotes and backslashes inside the value have more backslashes.
 		if count%(2*(depth+1)) == depth {
-			// Text joined to the quote is not valid JSON: treat it as part of the value.
-			next, _ := utf8.DecodeRuneInString(text[i+1:])
-			return i + 1, i+1 == len(text) || !isKeyRune(next)
+			return joinedEnd(text, i+1, `"'\`), true
 		}
 	}
 	return 0, false
+}
+
+func otherQuote(quote byte) string {
+	if quote == '"' {
+		return "'"
+	}
+	return `"`
+}
+
+// joinedEnd extends a quoted value over text joined to its closing quote, unless
+// that text can close something around the value. A repeated quote continues it.
+func joinedEnd(text string, end int, closers string) int {
+	next, size := utf8.DecodeRuneInString(text[end:])
+	if size == 0 || unicode.IsSpace(next) || strings.ContainsRune(",;}])<&"+closers, next) {
+		return end
+	}
+	end, _ = unquotedEnd(text, end)
+	return end
 }
 
 // unquotedEnd extends a value of at least one character until something ends it.
@@ -705,10 +1069,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("sanitize_logs", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: sanitize_logs [--output FILE] [INPUT]\nReads standard input when INPUT is missing or -.")
+		fmt.Fprintln(stderr, "usage: sanitize_logs [--output FILE] [--report] [INPUT]\nReads standard input when INPUT is missing or -.")
 		flags.PrintDefaults()
 	}
 	output := flags.String("output", "", "new sanitized file; refuses to overwrite an existing file")
+	report := flags.Bool("report", false, "list the secrets found on standard error, by name and line, without values")
 	// Accept --output before or after the input file.
 	var inputs []string
 	for {
@@ -753,6 +1118,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stderr, "Redacted unique values: %d. Pattern coverage is incomplete.\n", len(sanitizer.tokens))
+	if *report {
+		sanitizer.report(stderr)
+	}
 	return nil
 }
 

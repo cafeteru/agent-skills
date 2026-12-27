@@ -42,7 +42,7 @@ func TestSanitize(t *testing.T) {
 		{"JSON escaped twice",
 			`"{\\\"password\\\":\\\"a,b\\\"}"`, `"{\\\"password\\\":\\\"[SECRET_1]\\\"}"`},
 		{"malformed escaped JSON", `user:\"a\"hunter2]`, `user:[SECRET_1]]`},
-		{"escaped JSON with an unquoted value", `"{\"token\":123,\"id\":1}"`, `"{\"token\":[SECRET_1],\"id\":1}"`},
+		{"escaped JSON with an unquoted value", `"{\"token\":123,\"id\":1}"`, `"{\"token\":\"[SECRET_1]\",\"id\":1}"`},
 		{"prefixed secret names",
 			"DB_PASSWORD=hunter2 x\nPGPASSWORD=hunter2\nAWS_SECRET_ACCESS_KEY: abc\n\"githubToken\":\"xyz\" db-pwd=hunter2",
 			"DB_PASSWORD=[SECRET_1]\nPGPASSWORD=[SECRET_2]\nAWS_SECRET_ACCESS_KEY: [SECRET_3]\n\"githubToken\":\"[SECRET_4]\" db-pwd=[SECRET_2]"},
@@ -57,7 +57,7 @@ func TestSanitize(t *testing.T) {
 		{"URL without a password", "see http://web:8080/a@b and ssh://git@web/repo", "see http://web:8080/a@b and ssh://git@web/repo"},
 		{"name and value pair",
 			`{"env":[{"name":"DB_PASSWORD","value":"hunter2"},{"value":"abc","key":"api-token"},{"name":"LOG_LEVEL","value":"debug"}]}`,
-			`{"env":[{"name":"[PERSON_1]","value":"[SECRET_1]"},{"value":"[SECRET_2]","key":"api-token"},{"name":"[PERSON_2]","value":"debug"}]}`},
+			`{"env":[{"name":"DB_PASSWORD","value":"[SECRET_1]"},{"value":"[SECRET_2]","key":"api-token"},{"name":"[PERSON_1]","value":"debug"}]}`},
 		{"pair on several lines inside a log",
 			"got {\n  \"key\": \"DB_PASSWORD\",\n  \"value\": \"hunter2\"\n} done",
 			"got {\n  \"key\": \"DB_PASSWORD\",\n  \"value\": \"[SECRET_1]\"\n} done"},
@@ -69,6 +69,28 @@ func TestSanitize(t *testing.T) {
 			`{"apiVersion":"v1","data":{"tls.crt":"aHVudGVyMg=="},"kind":"Secret","stringData":{"a":"hunter2"}}`,
 			`{"apiVersion":"v1","data":{"tls.crt":"[SECRET_1]"},"kind":"Secret","stringData":{"a":"[SECRET_2]"}}`},
 		{"other kinds keep their data", `{"kind":"ConfigMap","data":{"color":"blue"}}`, `{"kind":"ConfigMap","data":{"color":"blue"}}`},
+		{"cut-off JSON",
+			`{"items":[{"name":"DB_PASSWORD","value":"hunt,er2`, `{"items":[{"name":"DB_PASSWORD","value":"[SECRET_1]"`},
+		{"cut-off JSON list", `{"token":["aaa","bb`, `{"token":["[SECRET_1]","[SECRET_2]"`},
+		{"cut-off JSON after a comma", `{"token":["aaa",`, `{"token":["[SECRET_1]",`},
+		{"cut-off JSON after a key", `{"password":"aaa","id"`, `{"password":"[SECRET_1]","id"`},
+		{"pair in JSON inside a JSON string",
+			`{"msg":"{\"name\":\"DB_PASSWORD\",\"value\":\"a,b\"}"}`,
+			`{"msg":"{\"name\":\"DB_PASSWORD\",\"value\":\"[SECRET_1]\"}"}`},
+		{"pair in JSON inside a quoted field",
+			`msg="{\"name\":\"DB_PASSWORD\",\"value\":\"a,b\"}" ok`,
+			`msg="{\"name\":\"DB_PASSWORD\",\"value\":\"[SECRET_1]\"}" ok`},
+		{"YAML pair",
+			"env:\n- name: DB_PASSWORD\n  value: a,b\n- name: LEVEL\n  value: debug\n",
+			"env:\n- name: DB_PASSWORD\n  value: [SECRET_1]\n- name: [PERSON_1]\n  value: debug\n"},
+		{"YAML block value",
+			"password: |\n  aaa\n  bbb\ncolor: blue\n", "password: [SECRET_3]\n  [SECRET_1]\n  [SECRET_2]\ncolor: blue\n"},
+		{"YAML Kubernetes Secret",
+			"apiVersion: v1\ndata:\n  tls.crt: aHVu\n  password: aGVu\nkind: Secret\n---\nkind: ConfigMap\ndata:\n  color: blue\n",
+			"apiVersion: v1\ndata:\n  tls.crt: [SECRET_1]\n  password: [SECRET_2]\nkind: Secret\n---\nkind: ConfigMap\ndata:\n  color: blue\n"},
+		{"lines are kept when a value has several", "password=\"a\nb\" x\nend", "password=\"[SECRET_1]\"\n x\nend"},
+		{"quoted value with separators before more text",
+			`password="a,b;c" logged in, token='x,y'z`, `password="[SECRET_1]" logged in, token=[SECRET_2]`},
 		{"accented field name", "teléfono=600123456, ok", "teléfono=[CONTACT_1], ok"},
 		{"free text email", "sent to ana@example.test today", "sent to [CONTACT_1] today"},
 		{"free text identifiers",
@@ -93,6 +115,46 @@ func TestSanitize(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestReport(t *testing.T) {
+	source := strings.Join([]string{
+		"start",
+		"DB_PASSWORD=hunter2",
+		`{"name":"API_TOKEN","value":"abc"}`,
+		"url postgres://app:zzz@db/x",
+		"user=ana",
+		"DB_PASSWORD=hunter2",
+		"password=\"a\nb\"",
+		"sent Bearer abc.def today",
+		"password=****",
+		`{"secret":{"ana@example.test":"qqq"}}`,
+	}, "\n")
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"--report"}, strings.NewReader(source), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	report := stderr.String()
+	for _, want := range []string{
+		"DB_PASSWORD: lines 2, 6 [SECRET_",
+		"API_TOKEN: line 3 [SECRET_",
+		"password in a URL: line 4 [SECRET_",
+		"password: line 7 [SECRET_",
+		"bearer token: line 9 [SECRET_",
+		"secret/[CONTACT_1]: line 11 [SECRET_",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q in:\n%s", want, report)
+		}
+	}
+	for _, unwanted := range []string{"hunter2", "abc", "zzz", "ana", "qqq", "user", "line 10"} {
+		if strings.Contains(report, unwanted) {
+			t.Errorf("unexpected %q in:\n%s", unwanted, report)
+		}
+	}
+	if got, want := strings.Count(stdout.String(), "\n"), strings.Count(source, "\n"); got != want {
+		t.Errorf("got %d line breaks, want %d", got, want)
 	}
 }
 

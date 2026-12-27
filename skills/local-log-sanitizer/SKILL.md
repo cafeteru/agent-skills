@@ -1,6 +1,6 @@
 ---
 name: local-log-sanitizer
-description: Sanitize local log files or piped log-query output before an assistant reads them. Use when logs may contain personal data, credentials, or identifiers. Runs locally with Go and never stores a reversible mapping.
+description: Sanitize local log files or piped log-query output before an assistant reads them. Use when logs may contain personal data, credentials, or identifiers, or when asked which leaked passwords or tokens to change. Runs locally with Go and never stores a reversible mapping.
 ---
 
 # Local Log Sanitizer
@@ -27,11 +27,29 @@ go run "<skill-dir>/scripts/sanitize_logs.go" local.log --output local.sanitized
 
 Read only the sanitized output. Never read or print the raw input in the assistant session.
 
+## Find which secrets to change
+
+Add `--report` to list the secrets by name and line, never with their values. The list goes to standard error, and its line numbers match the original:
+
+```bash
+go run "<skill-dir>/scripts/sanitize_logs.go" local.log --output local.sanitized.log --report
+```
+
+```text
+Possible secrets to review and change:
+  DB_PASSWORD: lines 12, 48 [SECRET_1]
+  password in a URL: line 30 [SECRET_2]
+```
+
+Tell the user the names and lines, and let them look up the values in the original. The report cannot tell whether a secret is still valid or only a test value. When the user changes one, also find what writes it to the log, or the new one will end up there too. User names are redacted but not listed.
+
 ## Coverage and limits
 
 - Redacts labeled person, contact, identifier, private-host, and secret fields, including dotted properties such as `database.password`, options such as `--password=value`, arguments in a list, passwords in URLs, JSON escaped inside another string and prefixed secret names such as `DB_PASSWORD` or `githubToken`, plus common email, phone, Spanish DNI/NIE, IBAN, IP, card, bearer-token, JWT, and API-key patterns. Field names are recognized in English and, partly, in Spanish.
 - For options written with a space or as list items, such as `--password value`, redacts only secrets.
-- Prefixes are recognized only for secrets. A name such as `billing_email` is not, though the value may still match by its format. In complete JSON, the script also redacts `{"name":"DB_PASSWORD","value":"..."}` pairs, everything under a sensitive key and the data of a Kubernetes `Secret`. It does not do this for cut-off JSON, JSON inside a string, or YAML, so request logs and manifests as JSON.
+- Prefixes are recognized only for secrets. A name such as `billing_email` is not, though the value may still match by its format.
+- In JSON and in YAML with one member per line, also redacts `name` and `value` pairs, such as those of environment variables, and the data of a Kubernetes `Secret`. In JSON it covers everything under a sensitive key, JSON inside a string, and output cut off at the end.
+- Output cut off at the start, a YAML `value` placed before its `name`, and lists or maps under a sensitive YAML key can still leak. Prefer complete JSON, such as `kubectl get <resource> -o json`.
 - Only text that goes through the script is protected. Reading the raw file in any other way exposes it.
 - Repeated identical values get the same token within one run. The script keeps no mapping on disk.
 - Pattern matching is not complete anonymization. Names in free text, unrecognized formats, and novel secrets may remain. No matches do not prove a log is safe.
