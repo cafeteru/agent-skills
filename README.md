@@ -4,8 +4,10 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 
 | Skill | What it does |
 | --- | --- |
+| [controlled-load-testing](skills/controlled-load-testing/SKILL.md) | Prepares and runs load tests with an approved profile, a rate cap and stop conditions. |
 | [session-review](skills/session-review/SKILL.md) | At the end of a session, proposes improvements to the project's skills and instruction files, and to itself. It edits nothing until you choose. |
 | [skills-sync](skills/skills-sync/SKILL.md) | Installs, updates and checks the links to these skills on your machine. |
+| [trivy-container-image-security](skills/trivy-container-image-security/SKILL.md) | Scans Dockerfiles and images with Trivy, fixes what it can and records the evidence. |
 
 ## Install
 
@@ -43,9 +45,9 @@ If your assistant does not find a linked skill, copy the folder instead, and cop
 
 ## Use
 
-Ask for it at the end of a session, or run `/session-review` in Claude Code.
+The assistant loads a skill when the task matches its description. In Claude Code you can also run it by name, such as `/session-review`.
 
-Lessons about a project stay in that project. Lessons about the skill itself come back here as pull requests, one per lesson, which you review and merge.
+With `session-review`, lessons about a project stay in that project. Lessons about the skill itself come back here as pull requests, one per lesson, which you review and merge.
 
 ## Tests
 

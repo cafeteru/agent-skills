@@ -1,5 +1,9 @@
 # Instructions for this repository
 
+- This repository is public. Skills must work in any project: no company names, hosts, IPs, accounts or internal links.
+- When adapting a skill from another repository, rewrite it without its history, and ask the user to confirm that it can be published.
+- Installed skills link to the main clone: keep it on `main` and make changes in a separate worktree.
+- Add each new skill to the table in `README.md`.
 - Every skill has tests in `tests/<skill-name>.test.sh`, and `.test.ps1` for its PowerShell scripts. A new skill or a change in one comes with its tests, in the same pull request.
 - Test what a script does, in temporary folders. For a skill that is only text, test that the rules that protect the user are in it.
 - Make a new test fail once, to see that it can.
