@@ -31,7 +31,8 @@ Read only the sanitized output. Never read or print the raw input in the assista
 
 - Redacts labeled person, contact, identifier, private-host, and secret fields, including dotted properties such as `database.password`, options such as `--password=value`, arguments in a list, passwords in URLs, JSON escaped inside another string and prefixed secret names such as `DB_PASSWORD` or `githubToken`, plus common email, phone, Spanish DNI/NIE, IBAN, IP, card, bearer-token, JWT, and API-key patterns. Field names are recognized in English and, partly, in Spanish.
 - For options written with a space or as list items, such as `--password value`, redacts only secrets.
-- Prefixes are recognized only for secrets. A name such as `billing_email` is not, though the value may still match by its format. A secret given as a separate pair, such as `{"name":"DB_PASSWORD","value":"..."}`, is not recognized either.
+- Prefixes are recognized only for secrets. A name such as `billing_email` is not, though the value may still match by its format. In complete JSON, the script also redacts `{"name":"DB_PASSWORD","value":"..."}` pairs, everything under a sensitive key and the data of a Kubernetes `Secret`. It does not do this for cut-off JSON, JSON inside a string, or YAML, so request logs and manifests as JSON.
+- Only text that goes through the script is protected. Reading the raw file in any other way exposes it.
 - Repeated identical values get the same token within one run. The script keeps no mapping on disk.
 - Pattern matching is not complete anonymization. Names in free text, unrecognized formats, and novel secrets may remain. No matches do not prove a log is safe.
 - Do not use this on text already pasted into chat; it has already reached the assistant.

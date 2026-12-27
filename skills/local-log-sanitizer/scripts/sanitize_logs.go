@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -233,10 +234,11 @@ type tokenKey struct{ kind, value string }
 type Sanitizer struct {
 	tokens map[tokenKey]string
 	counts map[string]int
+	issued map[string]bool
 }
 
 func newSanitizer() *Sanitizer {
-	return &Sanitizer{tokens: map[tokenKey]string{}, counts: map[string]int{}}
+	return &Sanitizer{tokens: map[tokenKey]string{}, counts: map[string]int{}, issued: map[string]bool{}}
 }
 
 func (s *Sanitizer) token(kind, value string) string {
@@ -244,13 +246,14 @@ func (s *Sanitizer) token(kind, value string) string {
 	if _, ok := s.tokens[key]; !ok {
 		s.counts[kind]++
 		s.tokens[key] = fmt.Sprintf("[%s_%d]", kind, s.counts[kind])
+		s.issued[s.tokens[key]] = true
 	}
 	return s.tokens[key]
 }
 
 // Sanitize replaces labeled fields first, then values recognized by their format.
 func (s *Sanitizer) Sanitize(text string) string {
-	text = s.redactFields(strings.ToValidUTF8(text, "\uFFFD"))
+	text = s.redactFields(s.redactJSON(strings.ToValidUTF8(text, "\uFFFD")))
 	text = replaceLines(text, "-", 1, option, s.redactOption)
 	text = replaceLines(text, "-", 1, listOption, s.redactListOption)
 	text = urlPassword.ReplaceAllStringFunc(text, func(match string) string {
@@ -319,6 +322,137 @@ func replaceLines(text, needs string, atLeast int, p pattern, redact func(string
 	return out.String()
 }
 
+// span is a JSON value to replace, as offsets in the text.
+type span struct {
+	start, end  int
+	kind, value string
+}
+
+// redactJSON reads each JSON object or array in the text. This finds what
+// patterns cannot: values named by another member, and nested values.
+func (s *Sanitizer) redactJSON(text string) string {
+	var spans []span
+	for i := 0; i < len(text); i++ {
+		if text[i] != '{' && text[i] != '[' {
+			continue
+		}
+		decoder := json.NewDecoder(strings.NewReader(text[i:]))
+		var document json.RawMessage
+		if decoder.Decode(&document) == nil {
+			findJSON(document, i, "", &spans)
+			i += int(decoder.InputOffset()) - 1
+		}
+	}
+	var out strings.Builder
+	copied := 0
+	for _, found := range spans {
+		out.WriteString(text[copied:found.start])
+		out.WriteString(`"` + s.token(found.kind, strings.TrimSpace(found.value)) + `"`)
+		copied = found.end
+	}
+	out.WriteString(text[copied:])
+	return out.String()
+}
+
+type member struct {
+	key    string
+	value  json.RawMessage
+	offset int
+}
+
+// members lists the values of a valid object or array that starts at base.
+func members(document json.RawMessage, base int) []member {
+	decoder := json.NewDecoder(strings.NewReader(string(document)))
+	decoder.UseNumber()
+	opening, _ := decoder.Token()
+	var list []member
+	for decoder.More() {
+		var next member
+		if opening == json.Delim('{') {
+			key, _ := decoder.Token()
+			next.key, _ = key.(string)
+		}
+		if decoder.Decode(&next.value) != nil {
+			break
+		}
+		next.offset = base + int(decoder.InputOffset()) - len(next.value)
+		list = append(list, next)
+	}
+	return list
+}
+
+// findJSON collects the values to redact. A kind that is not empty applies to
+// every string and number below.
+func findJSON(value json.RawMessage, offset int, kind string, spans *[]span) {
+	switch value[0] {
+	case '{', '[':
+	case 't', 'f', 'n':
+		return
+	default:
+		if kind == "" {
+			return
+		}
+		content := string(value)
+		if value[0] == '"' && json.Unmarshal(value, &content) != nil {
+			return
+		}
+		if content != "" {
+			*spans = append(*spans, span{offset, offset + len(value), kind, content})
+		}
+		return
+	}
+	list := members(value, offset)
+	// {"name": "DB_PASSWORD", "value": "..."} and {"kind": "Secret", "data": {}}.
+	named, secret := "", false
+	for _, item := range list {
+		var content string
+		if json.Unmarshal(item.value, &content) != nil {
+			continue
+		}
+		switch strings.ToLower(item.key) {
+		case "name", "key":
+			if found, ok := kindOf(content[strings.LastIndexByte(content, '.')+1:]); ok {
+				named = found
+			}
+		case "kind":
+			secret = content == "Secret"
+		}
+	}
+	for _, item := range list {
+		itemKind := kind
+		if found, ok := kindOf(item.key[strings.LastIndexByte(item.key, '.')+1:]); ok && itemKind == "" {
+			itemKind = found
+		}
+		if strings.EqualFold(item.key, "value") && named != "" {
+			itemKind = named
+		}
+		if secret && (item.key == "data" || item.key == "stringData") {
+			itemKind = "SECRET"
+		}
+		findJSON(item.value, item.offset, itemKind, spans)
+	}
+}
+
+// redacted reports whether text starts with a JSON object or array in which
+// every string and number is already a token.
+func (s *Sanitizer) redacted(text string) bool {
+	if text == "" || text[0] != '{' && text[0] != '[' {
+		return false
+	}
+	var document json.RawMessage
+	if json.NewDecoder(strings.NewReader(text)).Decode(&document) != nil {
+		return false
+	}
+	var leaves []span
+	findJSON(document, 0, "SECRET", &leaves)
+	for _, leaf := range leaves {
+		if !s.issued[leaf.value] {
+			return false
+		}
+	}
+	return len(leaves) > 0
+}
+
 // redactFields replaces the value in name=value, name: value and "name": "value".
 func (s *Sanitizer) redactFields(text string) string {
 	var out strings.Builder
@@ -340,6 +474,12 @@ func (s *Sanitizer) redactFields(text string) string {
 			continue
 		}
 		quote, value := unquote(text[start:end])
+		if s.issued[value] {
+			continue // already redacted as JSON
+		}
+		if s.redacted(text[start:]) {
+			continue
+		}
 		out.WriteString(text[pos:start])
 		out.WriteString(quote + s.token(kind, strings.TrimSpace(value)) + quote)
 		pos, next = end, end
