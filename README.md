@@ -4,7 +4,10 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 
 | Skill | What it does |
 | --- | --- |
+| [agent-instructions-doctor](skills/agent-instructions-doctor/SKILL.md) | Audits the instructions and skills that a repository gives to assistants, and reports problems without editing. |
 | [controlled-load-testing](skills/controlled-load-testing/SKILL.md) | Prepares and runs load tests with an approved profile, a rate cap and stop conditions. |
+| [gitlab-mr-creator](skills/gitlab-mr-creator/SKILL.md) | Opens a GitLab merge request with `glab`, after checking conflicts and the exact changes. |
+| [service-contracts-and-migrations](skills/service-contracts-and-migrations/SKILL.md) | Guides changes to APIs, events and database schemas so that they do not break their consumers. |
 | [session-review](skills/session-review/SKILL.md) | At the end of a session, proposes improvements to the project's skills and instruction files, and to itself. It edits nothing until you choose. |
 | [skills-sync](skills/skills-sync/SKILL.md) | Installs, updates and checks the links to these skills on your machine. |
 | [trivy-container-image-security](skills/trivy-container-image-security/SKILL.md) | Scans Dockerfiles and images with Trivy, fixes what it can and records the evidence. |
