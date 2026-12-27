@@ -63,6 +63,31 @@ func buildFieldNames() map[string]string {
 	return spellings
 }
 
+// secretSuffixes mark prefixed names, such as DB_PASSWORD or githubToken.
+var secretSuffixes = []string{"password", "passwd", "secret", "token", "apikey",
+	"accesskey", "secretkey", "privatekey", "credential", "credentials", "connectionstring"}
+
+var separators = strings.NewReplacer("_", "", "-", "")
+
+// kindOf returns the kind of a field name.
+func kindOf(name string) (string, bool) {
+	name = strings.ToLower(name)
+	if kind, ok := fieldNames[name]; ok {
+		return kind, true
+	}
+	// PWD alone is the working directory, so it needs a prefix and a separator.
+	if strings.HasSuffix(name, "_pwd") || strings.HasSuffix(name, "-pwd") {
+		return "SECRET", true
+	}
+	plain := separators.Replace(name)
+	for _, suffix := range secretSuffixes {
+		if strings.HasSuffix(plain, suffix) {
+			return "SECRET", true
+		}
+	}
+	return "", false
+}
+
 // pattern is a regular expression with context checks. Go has no lookbehind or
 // lookahead, so code checks the preceding character, and a group separates the
 // value from the character that follows it. Trying the expression only where a
@@ -170,6 +195,13 @@ var secretPatterns = []struct {
 var option = newPattern("-", isWordOr("-"),
 	`--?[A-Za-z][A-Za-z0-9_-]*[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'-][^\s"']*)`, "")
 
+// listOption matches an option and its value as two items of a list.
+var listOption = newPattern(`"'`, func(rune) bool { return false },
+	`["']--?[A-Za-z][A-Za-z0-9_-]*["'][ \t]*,[ \t]*(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')`, "")
+
+// urlPassword matches scheme://user:password@, up to the last @ before the path.
+var urlPassword = regexp.MustCompile(`(://[^/\s:@"'?#]*:)([^/\s"'?#]+)@`)
+
 func validIP(value string) bool {
 	_, err := netip.ParseAddr(value)
 	return err == nil
@@ -220,6 +252,11 @@ func (s *Sanitizer) token(kind, value string) string {
 func (s *Sanitizer) Sanitize(text string) string {
 	text = s.redactFields(strings.ToValidUTF8(text, "\uFFFD"))
 	text = replaceLines(text, "-", 1, option, s.redactOption)
+	text = replaceLines(text, "-", 1, listOption, s.redactListOption)
+	text = urlPassword.ReplaceAllStringFunc(text, func(match string) string {
+		parts := urlPassword.FindStringSubmatch(match)
+		return parts[1] + s.token("SECRET", parts[2]) + "@"
+	})
 	for _, p := range linePatterns {
 		text = replaceLines(text, p.needs, p.atLeast, p.pattern, func(value string) string {
 			if p.valid != nil && !p.valid(value) {
@@ -245,10 +282,21 @@ func (s *Sanitizer) Sanitize(text string) string {
 // too common in commands that have no personal data.
 func (s *Sanitizer) redactOption(text string) string {
 	space := strings.IndexAny(text, " \t")
-	if fieldNames[strings.ToLower(strings.TrimLeft(text[:space], "-"))] != "SECRET" {
+	if kind, _ := kindOf(strings.TrimLeft(text[:space], "-")); kind != "SECRET" {
 		return text
 	}
 	rest := strings.TrimLeft(text[space:], " \t")
+	quote, value := unquote(rest)
+	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value) + quote
+}
+
+func (s *Sanitizer) redactListOption(text string) string {
+	comma := strings.IndexByte(text, ',')
+	name := strings.Trim(text[:comma], " \t\"'-")
+	if kind, _ := kindOf(name); kind != "SECRET" {
+		return text
+	}
+	rest := strings.TrimLeft(text[comma+1:], " \t")
 	quote, value := unquote(rest)
 	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value) + quote
 }
@@ -341,7 +389,7 @@ func fieldBefore(text string, limit, separator int) (string, bool) {
 	}
 	segments := strings.Split(text[start:end], ".")
 	last := len(segments) - 1
-	kind, ok := fieldNames[strings.ToLower(segments[last])]
+	kind, ok := kindOf(segments[last])
 	if !ok {
 		return "", false
 	}
