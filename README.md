@@ -5,7 +5,6 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 | Skill | What it does |
 | --- | --- |
 | [controlled-load-testing](skills/controlled-load-testing/SKILL.md) | Prepares and runs load tests with an approved profile, a rate cap and stop conditions. |
-| [local-log-sanitizer](skills/local-log-sanitizer/SKILL.md) | Replaces common personal data and secrets in logs before the assistant reads them, and lists which secrets to change. Needs Go 1.21 or later. |
 | [session-review](skills/session-review/SKILL.md) | At the end of a session, proposes improvements to the project's skills and instruction files, and to itself. It edits nothing until you choose. |
 | [trivy-container-image-security](skills/trivy-container-image-security/SKILL.md) | Scans Dockerfiles and images with Trivy, fixes what it can and records the evidence. |
 
