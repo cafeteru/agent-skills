@@ -9,6 +9,7 @@ while IFS= read -r rule; do
 done <<'RULES'
 Never ask for a token in the chat.
 Never open a merge request from the target branch itself.
+writes a tree object to `.git/objects`
 git merge-tree --write-tree --name-only HEAD origin/<target>
 Leave out credentials, personal data and internal details
 Get explicit approval for the push and for the merge request.

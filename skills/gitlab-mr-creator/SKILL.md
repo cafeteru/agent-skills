@@ -21,7 +21,7 @@ Needs `glab`, signed in to the host of the repository, and Git 2.38 or later. Th
    ```
 
    Stop if there are commits or files that do not belong to the change. This happens when a branch is reused after a squash merge: start a new one from the target.
-5. Check conflicts without touching the files. Exit status 1 means that there are conflicts; resolve them with the user first:
+5. Check conflicts without touching working-tree files (`--write-tree` still writes a tree object to `.git/objects`, so it needs write access to `.git`). Exit status 1 means that there are conflicts; resolve them with the user first:
 
    ```sh
    git merge-tree --write-tree --name-only HEAD origin/<target>
