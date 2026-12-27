@@ -9,12 +9,24 @@ Use this before any log contents reach the assistant. It replaces detected value
 
 ## Sanitize
 
-Requires Go 1.21 or later, with no extra packages. In the commands, replace `<skill-dir>` with the folder that contains this file. The first run compiles the script, so it takes longer.
+Requires Go 1.21 or later, with no extra packages. In the commands, replace `<skill-dir>` with the folder that contains this file.
+
+## Compile
+
+Compile the script once per session and run the binary: it starts faster than `go run`, which builds again or checks the build on every call. Compiling again after an update is what keeps the binary current, and takes little when nothing changed.
+
+```bash
+go build -o ~/.cache/local-log-sanitizer/sanitize_logs "<skill-dir>/scripts/sanitize_logs.go"
+```
+
+On Windows, end the name with `.exe` in this command and the ones below. If the build fails, stop: an older binary may miss secrets.
+
+## Run
 
 Pipe query output through the script so only sanitized text reaches the assistant. Bound the query by time and number of lines:
 
 ```bash
-<log command> | go run "<skill-dir>/scripts/sanitize_logs.go"
+<log command> | ~/.cache/local-log-sanitizer/sanitize_logs
 ```
 
 For example, `kubectl logs <pod> --since=1h --tail=200` or `docker logs --since 1h --tail 200 <container> 2>&1`. The pipe carries only standard output: add `2>&1` when the command writes log lines to standard error.
@@ -22,7 +34,7 @@ For example, `kubectl logs <pod> --since=1h --tail=200` or `docker logs --since 
 For an existing file, write a separate sanitized copy. The script refuses to overwrite an existing file:
 
 ```bash
-go run "<skill-dir>/scripts/sanitize_logs.go" local.log --output local.sanitized.log
+~/.cache/local-log-sanitizer/sanitize_logs local.log --output local.sanitized.log
 ```
 
 Read only the sanitized output. Never read or print the raw input in the assistant session.
@@ -32,7 +44,7 @@ Read only the sanitized output. Never read or print the raw input in the assista
 Add `--report` to list the secrets by name and line, never with their values. The list goes to standard error, and its line numbers match the original:
 
 ```bash
-go run "<skill-dir>/scripts/sanitize_logs.go" local.log --output local.sanitized.log --report
+~/.cache/local-log-sanitizer/sanitize_logs local.log --output local.sanitized.log --report
 ```
 
 ```text
