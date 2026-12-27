@@ -39,4 +39,4 @@ Read only the sanitized output. Never read or print the raw input in the assista
 
 ## Maintenance
 
-When new field names or formats appear, extend the patterns and the tests with synthetic values, then run `go test .` in `<skill-dir>/scripts`. Never add raw logs or real personal data to tests.
+When new field names or formats appear, extend the patterns and the tests with synthetic values, then run `go test .` in `<skill-dir>/scripts`. Never add raw logs or real personal data to tests. After changing a pattern, also run the previous and new versions on random synthetic text, and check that nothing hidden before is visible now.
