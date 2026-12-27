@@ -188,8 +188,8 @@ var secretPatterns = []struct {
 	atLeast int
 	pattern
 }{
-	{jwtLabel, ".", 2, newPattern(letters+digits+"_-", isWordOr("-"),
-		`[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`, word+`\-`)},
+	{jwtLabel, ".", 2, newPattern("e", isWordOr("-"),
+		`eyJ[A-Za-z0-9_-]{7,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`, word+`\-`)},
 	{apiKeyLabel, "", 0, newPattern("sgA", isWord,
 		`sk-[A-Za-z0-9_-]{15,}[A-Za-z0-9_]|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}`, word)},
 }
@@ -806,6 +806,10 @@ func (s *Sanitizer) redactFields(text string) string {
 		if s.redacted(text[start:]) || s.startsWithToken(text[start:]) {
 			continue
 		}
+		if isResourceName(name, text[:separator], text[start:end]) {
+			next = separator + 1
+			continue
+		}
 		if isNameOfSecret(name, value) {
 			continue // "name": "DB_PASSWORD" says which secret it is
 		}
@@ -838,6 +842,34 @@ func unquote(text string) (quote, value string) {
 // backslashes counts the consecutive backslashes from i.
 func backslashes(text string, i int) int {
 	return len(text[i:]) - len(strings.TrimLeft(text[i:], `\`))
+}
+
+// resourceTag matches the text before name= in an Android resource or manifest.
+var resourceTag = regexp.MustCompile(`(?:<(?:string|plurals|string-array|integer-array|array|color|dimen|style|item|integer|bool|attr|declare-styleable|uses-permission|permission|uses-feature) +|android:)name$`)
+
+var quotedName = regexp.MustCompile(`^"([A-Za-z0-9_.]+)"`)
+
+// isResourceName reports whether name="..." names a resource and not a person.
+// A resource that may hold a secret is still redacted, with its content.
+func isResourceName(field, before, value string) bool {
+	if field != "name" {
+		return false
+	}
+	line := before[strings.LastIndexByte(before, '\n')+1:]
+	match := quotedName.FindStringSubmatch(value)
+	if match == nil || !resourceTag.MatchString(strings.TrimRight(line, " ")) {
+		return false
+	}
+	resource := strings.ToLower(match[1])
+	if _, ok := kindOf(resource[strings.LastIndexByte(resource, '.')+1:]); ok {
+		return false
+	}
+	for _, word := range []string{"key", "pass", "pwd", "secret", "token", "credential"} {
+		if strings.Contains(resource, word) {
+			return false
+		}
+	}
+	return true
 }
 
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
