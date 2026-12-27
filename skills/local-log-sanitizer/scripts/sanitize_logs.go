@@ -166,6 +166,10 @@ var secretPatterns = []struct {
 		`sk-[A-Za-z0-9_-]{15,}[A-Za-z0-9_]|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}`, word)},
 }
 
+// option matches a command-line option whose value follows a space.
+var option = newPattern("-", isWordOr("-"),
+	`--?[A-Za-z][A-Za-z0-9_-]*[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'-][^\s"']*)`, "")
+
 func validIP(value string) bool {
 	_, err := netip.ParseAddr(value)
 	return err == nil
@@ -215,6 +219,7 @@ func (s *Sanitizer) token(kind, value string) string {
 // Sanitize replaces labeled fields first, then values recognized by their format.
 func (s *Sanitizer) Sanitize(text string) string {
 	text = s.redactFields(strings.ToValidUTF8(text, "\uFFFD"))
+	text = replaceLines(text, "-", 1, option, s.redactOption)
 	for _, p := range linePatterns {
 		text = replaceLines(text, p.needs, p.atLeast, p.pattern, func(value string) string {
 			if p.valid != nil && !p.valid(value) {
@@ -234,6 +239,18 @@ func (s *Sanitizer) Sanitize(text string) string {
 		})
 	}
 	return text
+}
+
+// redactOption replaces the value only for secrets: names such as --name are
+// too common in commands that have no personal data.
+func (s *Sanitizer) redactOption(text string) string {
+	space := strings.IndexAny(text, " \t")
+	if fieldNames[strings.ToLower(strings.TrimLeft(text[:space], "-"))] != "SECRET" {
+		return text
+	}
+	rest := strings.TrimLeft(text[space:], " \t")
+	quote, value := unquote(rest)
+	return text[:len(text)-len(rest)] + quote + s.token("SECRET", value) + quote
 }
 
 func replaceLines(text, needs string, atLeast int, p pattern, redact func(string) string) string {
@@ -274,11 +291,7 @@ func (s *Sanitizer) redactFields(text string) string {
 		if !ok {
 			continue
 		}
-		value, quote := text[start:end], ""
-		if len(value) >= 2 && isQuote(value[0]) && value[len(value)-1] == value[0] {
-			quote = value[:1]
-			value = value[1 : len(value)-1]
-		}
+		quote, value := unquote(text[start:end])
 		out.WriteString(text[pos:start])
 		out.WriteString(quote + s.token(kind, strings.TrimSpace(value)) + quote)
 		pos, next = end, end
@@ -287,13 +300,32 @@ func (s *Sanitizer) redactFields(text string) string {
 	return out.String()
 }
 
+// unquote separates a value from its quotes, which may be escaped, as in \"value\".
+func unquote(text string) (quote, value string) {
+	size := backslashes(text, 0) + 1
+	if size <= len(text) && isQuote(text[size-1]) {
+		quote = text[:size]
+		if len(text) >= 2*size && strings.HasSuffix(text, quote) {
+			return quote, text[size : len(text)-size]
+		}
+	}
+	return "", text
+}
+
+// backslashes counts the consecutive backslashes from i.
+func backslashes(text string, i int) int {
+	return len(text[i:]) - len(strings.TrimLeft(text[i:], `\`))
+}
+
 // fieldBefore reads the field name that ends at separator, not going before limit.
 func fieldBefore(text string, limit, separator int) (string, bool) {
 	end := limit + len(strings.TrimRightFunc(text[limit:separator], unicode.IsSpace))
-	quote := byte(0)
+	// The quote includes its backslashes when the text is escaped JSON.
+	quote := ""
 	if end > limit && isQuote(text[end-1]) {
-		end--
-		quote = text[end]
+		name := strings.TrimRight(text[limit:end-1], `\`)
+		quote = text[limit+len(name) : end]
+		end = limit + len(name)
 	}
 	start := end
 	for start > limit {
@@ -302,6 +334,10 @@ func fieldBefore(text string, limit, separator int) (string, bool) {
 			break
 		}
 		start -= size
+	}
+	if quote == "" {
+		// Command-line options, such as --password=value.
+		start += len(text[start:end]) - len(strings.TrimLeft(text[start:end], "-"))
 	}
 	segments := strings.Split(text[start:end], ".")
 	last := len(segments) - 1
@@ -314,11 +350,14 @@ func fieldBefore(text string, limit, separator int) (string, bool) {
 			return "", false
 		}
 	}
-	if quote != 0 {
-		start--
-		if start < limit || text[start] != quote {
+	if quote != "" {
+		if !strings.HasSuffix(text[limit:start], quote) {
 			return "", false
 		}
+		start -= len(quote)
+	}
+	if len(quote) > 1 || start > 0 && text[start-1] == '-' && quote == "" {
+		return kind, true
 	}
 	before, size := utf8.DecodeLastRuneInString(text[:start])
 	return kind, size == 0 || !isKeyRune(before)
@@ -345,6 +384,9 @@ func valueAt(text string, start int) (int, bool) {
 			return end, true
 		}
 	}
+	if end, ok := closingEscapedQuote(text, start); ok {
+		return end, true
+	}
 	const scheme = "bearer"
 	if after := start + len(scheme); after < len(text) && strings.EqualFold(text[start:after], scheme) {
 		if token := skipSpace(text, after); token > after {
@@ -366,6 +408,32 @@ func closingQuote(text string, start int) (int, bool) {
 			}
 		case text[start]:
 			return i + 1, true
+		}
+	}
+	return 0, false
+}
+
+// closingEscapedQuote finds the end of a value in escaped JSON, such as \"value\".
+func closingEscapedQuote(text string, start int) (int, bool) {
+	depth := backslashes(text, start)
+	open := start + depth
+	if depth == 0 || open == len(text) || !isQuote(text[open]) {
+		return 0, false
+	}
+	for i := open + 1; i < len(text); i++ {
+		count := backslashes(text, i)
+		i += count
+		if i == len(text) || text[i] != text[open] {
+			continue
+		}
+		if count < depth {
+			return 0, false // the text that contains the JSON ends here
+		}
+		// Quotes and backslashes inside the value have more backslashes.
+		if count%(2*(depth+1)) == depth {
+			// Text joined to the quote is not valid JSON: treat it as part of the value.
+			next, _ := utf8.DecodeRuneInString(text[i+1:])
+			return i + 1, i+1 == len(text) || !isKeyRune(next)
 		}
 	}
 	return 0, false
