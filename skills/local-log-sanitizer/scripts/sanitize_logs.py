@@ -53,7 +53,7 @@ def _field_pattern() -> re.Pattern[str]:
         + dotted_prefix + r"(?:" + "|".join(names) + r")'|" + dotted_prefix + r"(?:"
         + "|".join(names) + r"))\s*[:=]\s*)"
         r"(?P<value>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|(?i:Bearer\s+)?[^\r\n,;}\]]+?)"
-        r"(?=\s+[A-Za-z_][\w.-]*\s*[:=]|[,;}\]]|$)",
+        r"(?=\s+[A-Za-z_][\w.-]*\s*[:=]|[,;}\]\r\n]|$)",
         re.IGNORECASE,
     )
 

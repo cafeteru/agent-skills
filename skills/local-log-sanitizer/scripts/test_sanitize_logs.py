@@ -51,6 +51,22 @@ class SanitizerTests(unittest.TestCase):
         self.assertIn("[SECRET_1]", result)
         self.assertIn("[PRIVATE_HOST_1]", result)
 
+    def test_redacts_unquoted_value_at_end_of_each_line(self):
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                source = newline.join(
+                    ("login password=hunter2", "2026-01-01 token: opaque", "2026-01-01 done", "")
+                )
+
+                result = Sanitizer().sanitize(source)
+
+                self.assertEqual(
+                    result,
+                    newline.join(
+                        ("login password=[SECRET_1]", "2026-01-01 token: [SECRET_2]", "2026-01-01 done", "")
+                    ),
+                )
+
     def test_redacts_free_text_identifiers_and_secrets(self):
         source = (
             "contact=ana@example.test DNI=12345678Z IBAN=ES9121000418450200051332 "
