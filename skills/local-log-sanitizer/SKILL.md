@@ -1,6 +1,6 @@
 ---
 name: local-log-sanitizer
-description: Sanitize local log files or piped log-query output before an assistant reads them. Use when logs may contain personal data, credentials, or identifiers. Runs locally with Python and never stores a reversible mapping.
+description: Sanitize local log files or piped log-query output before an assistant reads them. Use when logs may contain personal data, credentials, or identifiers. Runs locally with Go and never stores a reversible mapping.
 ---
 
 # Local Log Sanitizer
@@ -9,12 +9,12 @@ Use this before any log contents reach the assistant. It replaces detected value
 
 ## Sanitize
 
-Requires Python 3.10 or later, with no extra packages. In the commands, replace `<skill-dir>` with the folder that contains this file, and `python3` with `python` where that is the name.
+Requires Go 1.21 or later, with no extra packages. In the commands, replace `<skill-dir>` with the folder that contains this file. The first run compiles the script, so it takes longer.
 
 Pipe query output through the script so only sanitized text reaches the assistant. Bound the query by time and number of lines:
 
 ```bash
-<log command> | python3 "<skill-dir>/scripts/sanitize_logs.py"
+<log command> | go run "<skill-dir>/scripts/sanitize_logs.go"
 ```
 
 For example, `kubectl logs <pod> --since=1h --tail=200` or `docker logs --since 1h --tail 200 <container> 2>&1`. The pipe carries only standard output: add `2>&1` when the command writes log lines to standard error.
@@ -22,7 +22,7 @@ For example, `kubectl logs <pod> --since=1h --tail=200` or `docker logs --since 
 For an existing file, write a separate sanitized copy. The script refuses to overwrite an existing file:
 
 ```bash
-python3 "<skill-dir>/scripts/sanitize_logs.py" local.log --output local.sanitized.log
+go run "<skill-dir>/scripts/sanitize_logs.go" local.log --output local.sanitized.log
 ```
 
 Read only the sanitized output. Never read or print the raw input in the assistant session.
@@ -37,4 +37,4 @@ Read only the sanitized output. Never read or print the raw input in the assista
 
 ## Maintenance
 
-When new field names or formats appear, extend the patterns and the tests with synthetic values, then run `python3 "<skill-dir>/scripts/test_sanitize_logs.py"`. Never add raw logs or real personal data to tests.
+When new field names or formats appear, extend the patterns and the tests with synthetic values, then run `go test .` in `<skill-dir>/scripts`. Never add raw logs or real personal data to tests.

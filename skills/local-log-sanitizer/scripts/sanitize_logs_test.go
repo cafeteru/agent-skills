@@ -1,0 +1,93 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSanitize(t *testing.T) {
+	tests := []struct{ name, source, want string }{
+		{"labeled fields and repeated values",
+			`{"passengerName":"Ada Lovelace","email":"ada@example.test","passengerName":"Ada Lovelace","phone":"+34 600 123 456"}`,
+			`{"passengerName":"[PERSON_1]","email":"[CONTACT_1]","passengerName":"[PERSON_1]","phone":"[CONTACT_2]"}`},
+		{"camel case fields",
+			`{"emailAddress":"ada@example.test","phoneNumber":"+34 600 123 456","documentId":"12345678Z","accessToken":"opaque-secret"}`,
+			`{"emailAddress":"[CONTACT_1]","phoneNumber":"[CONTACT_2]","documentId":"[IDENTIFIER_1]","accessToken":"[SECRET_1]"}`},
+		{"dotted properties",
+			"debezium.source.database.password=sample-password debezium.source.database.user=sample-user debezium.source.database.hostname=db.example.internal",
+			"debezium.source.database.password=[SECRET_1] debezium.source.database.user=[SECRET_2] debezium.source.database.hostname=[PRIVATE_HOST_1]"},
+		{"unquoted value at the end of each line",
+			"login password=hunter2\n2026-01-01 token: opaque\n2026-01-01 done\n",
+			"login password=[SECRET_1]\n2026-01-01 token: [SECRET_2]\n2026-01-01 done\n"},
+		{"unquoted value before a Windows line ending",
+			"login password=hunter2\r\n2026-01-01 done\r\n",
+			"login password=[SECRET_1]\r\n2026-01-01 done\r\n"},
+		{"quoted value with escapes", `password="a\"b, c" done=1`, `password="[SECRET_1]" done=1`},
+		{"accented field name", "teléfono=600123456, ok", "teléfono=[CONTACT_1], ok"},
+		{"free text email", "sent to ana@example.test today", "sent to [CONTACT_1] today"},
+		{"free text identifiers",
+			"DNI 12345678Z, NIE X1234567L, IBAN ES9121000418450200051332, from 192.0.2.10.",
+			"DNI [IDENTIFIER_2], NIE [IDENTIFIER_3], IBAN [IDENTIFIER_1], from 192.0.2.10."},
+		{"IP addresses", "from 192.0.2.10 and 2001:db8::1 today", "from [IDENTIFIER_1] and [IDENTIFIER_2] today"},
+		{"card number", "paid with 4111-1111-1111-1111, today", "paid with [IDENTIFIER_1], today"},
+		{"adjacent matches", "a@example.test b@example.test", "[CONTACT_1] [CONTACT_2]"},
+		{"authorization header", "Authorization: Bearer abc.def.ghi", "Authorization: [SECRET_1]"},
+		{"bearer token", "sent Bearer abc.def.ghi today", "sent Bearer [SECRET_1] today"},
+		{"JWT", "jwt eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl end", "jwt [SECRET_1] end"},
+		{"API keys",
+			"keys sk-proj-0123456789abcdefghijklmnop ghp_0123456789abcdefghijklmn AKIA0123456789ABCDEF end",
+			"keys [SECRET_1] [SECRET_2] [SECRET_3] end"},
+		{"invalid IP and non-card number",
+			"invalid=999.0.0.1 reference=1234567890123456", "invalid=999.0.0.1 reference=1234567890123456"},
+		{"empty text", "", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := newSanitizer().Sanitize(test.source); got != test.want {
+				t.Errorf("got  %q\nwant %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestRunReadsStandardInput(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := run(nil, strings.NewReader(`{"customerName":"Ada Lovelace"}`), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stdout.String(), `{"customerName":"[PERSON_1]"}`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if strings.Contains(stderr.String(), "Ada") {
+		t.Errorf("standard error leaks the value: %q", stderr.String())
+	}
+}
+
+func TestRunPreservesInputAndRefusesOverwrite(t *testing.T) {
+	directory := t.TempDir()
+	source := filepath.Join(directory, "raw.log")
+	target := filepath.Join(directory, "sanitized.log")
+	const original = "customerName=Ada Lovelace"
+	if err := os.WriteFile(source, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{source, "--output", target}
+	var stdout, stderr bytes.Buffer
+	if err := run(args, strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{source: original, target: "customerName=[PERSON_1]"} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s: got %q, %v, want %q", path, got, err, want)
+		}
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("unexpected standard output: %q", stdout.String())
+	}
+	if err := run(args, strings.NewReader(""), &stdout, &stderr); !os.IsExist(err) {
+		t.Errorf("overwrite: got %v, want a file exists error", err)
+	}
+}
