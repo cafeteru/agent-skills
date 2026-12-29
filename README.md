@@ -60,7 +60,7 @@ We recommend this, so that you always work with the latest version. In Claude Co
         "hooks": [
           {
             "type": "command",
-            "command": "GIT_TERMINAL_PROMPT=0 sh \"$HOME/agent-skills/skills/skills-sync/scripts/sync.sh\" --apply > \"$HOME/.claude/skills-sync.log\" 2>&1 || true",
+            "command": "GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' sh \"$HOME/agent-skills/skills/skills-sync/scripts/sync.sh\" --apply > \"$HOME/.claude/skills-sync.log\" 2>&1 || true",
             "timeout": 10
           }
         ]
@@ -73,6 +73,7 @@ We recommend this, so that you always work with the latest version. In Claude Co
 This is for Linux, macOS and Termux. On Windows, run `sync.ps1 -Apply` in the hook instead.
 
 - It uses no tokens: Claude Code runs the script, and the output goes to `~/.claude/skills-sync.log`.
+- It never asks for a password or to trust a host: an SSH key with a passphrase must be in your SSH agent.
 - If the update fails, for example without network, the session starts with the version that you have. The log says why.
 - A new skill can need one more session to appear.
 - It installs what is merged in `main` without asking you. If you prefer to review the changes first, update by hand.

@@ -66,6 +66,26 @@ out=$(run --apply --no-pull)
 check "apply stops on changes" test "${out#*has changes}" != "$out"
 rm "$repo/untracked"
 
+out=$(run --no-pull --replace "$claude/typo")
+check "unknown replace path stops" test "${out#*not an installed skill}" != "$out"
+
+git clone -q "$repo" "$tmp/upstream"
+git -C "$repo" remote add origin "$tmp/upstream"
+git -C "$repo" fetch -q origin
+git -C "$repo" branch -q --set-upstream-to=origin/main main
+echo pulled >> "$tmp/upstream/skills/session-review/SKILL.md"
+git -C "$tmp/upstream" -c user.name=t -c user.email=t@example.test commit -qam update
+out=$(run --apply)
+check "apply pulls the clone" grep -q '^pulled$' "$claude/session-review/SKILL.md"
+
+rm "$claude/session-review"
+git -C "$repo" remote set-url origin "$tmp/missing"
+code=0
+out=$(HOME=$home sh "$script" --apply 2>&1) || code=$?
+expect "failed pull still links" linked "$claude/session-review"
+check "failed pull is an error" test "$code" != 0
+check "failed pull is reported" test "${out#*git pull failed}" != "$out"
+
 git -C "$repo" rm -rq skills/session-review
 commit remove
 out=$(run)

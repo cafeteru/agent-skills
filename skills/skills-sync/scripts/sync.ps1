@@ -49,6 +49,13 @@ function New-SkillLink([string]$Source, [string]$Dest) {
     "linked        $Dest"
 }
 
+# A link to a skill that the clone no longer has.
+function Test-Stale($Item) {
+    if (-not $Item -or $Item.LinkType -notin 'Junction', 'SymbolicLink') { return $false }
+    $to = [string]@($Item.Target)[0]
+    $to.StartsWith($skillsRoot + [IO.Path]::DirectorySeparatorChar) -and -not (Test-Path -LiteralPath $to)
+}
+
 # Delete the link only, never what it points to.
 function Remove-SkillLink([string]$Dest) { (Get-Item -LiteralPath $Dest -Force).Delete() }
 
@@ -59,13 +66,14 @@ if (-not ((Test-Path $skillsRoot) -and (Test-Path (Join-Path $Repo '.git')))) {
     throw "not a clone of the skills repository: $Repo (use -Repo)"
 }
 
+$pullFailed = $false
 if ($Apply -or $Replace) {
     $branch = git -C $Repo branch --show-current
     if ($branch -ne 'main') { throw "the clone is on '$branch', not main" }
     if (git -C $Repo status --porcelain) { throw 'the clone has changes' }
     if (-not $NoPull) {
         git -C $Repo pull --ff-only --quiet
-        if ($LASTEXITCODE) { throw 'git pull failed' }
+        $pullFailed = $LASTEXITCODE -ne 0
     }
 }
 
@@ -80,6 +88,15 @@ if (-not $Target) {
 }
 
 "clone: $Repo"
+$folders = @($Target | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\', '/') })
+foreach ($path in $Replace) {
+    $full = [IO.Path]::GetFullPath($path).TrimEnd('\', '/')
+    $isSkill = Test-Path (Join-Path (Join-Path $skillsRoot (Split-Path $full -Leaf)) 'SKILL.md')
+    $isStale = Test-Stale (Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue)
+    if ((Split-Path $full) -notin $folders -or -not ($isSkill -or $isStale)) {
+        throw "not an installed skill: $path (nothing replaced)"
+    }
+}
 foreach ($folder in $Target) {
     $folder = [IO.Path]::GetFullPath($folder)
     if ((Resolve-RealPath $folder) -eq $skillsRoot) { throw "the target is the clone itself: $folder" }
@@ -114,10 +131,10 @@ foreach ($folder in $Target) {
         }
     }
     foreach ($entry in Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue) {
-        if ($entry.LinkType -notin 'Junction', 'SymbolicLink') { continue }
-        $to = [string]@($entry.Target)[0]
-        if (-not $to.StartsWith($skillsRoot + [IO.Path]::DirectorySeparatorChar) -or (Test-Path -LiteralPath $to)) { continue }
+        if (-not (Test-Stale $entry)) { continue }
         if (Test-Wanted $entry.FullName) { Remove-SkillLink $entry.FullName; "removed       $($entry.FullName)" }
         else { "stale         $($entry.FullName)" }
     }
 }
+# The links are useful without the update, but the user must know.
+if ($pullFailed) { throw 'git pull failed: the skills can be out of date' }

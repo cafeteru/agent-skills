@@ -34,8 +34,10 @@ Show the user the result and what you intend to run.
 | `other-link` | Link to another place | Say where it points, then ask |
 | `stale` | Link to a skill that the clone no longer has | Ask, then replace: it removes the link |
 
-- `--apply` pulls the clone and then links what is missing. It needs the clone on `main` with no changes. If it stops, report why. Do not switch branches or discard changes to make it pass.
+- `--apply` pulls the clone and then links what is missing. It needs the clone on `main` with no changes. If the pull fails, it links the skills of the current version and ends with an error. In any failure, report why. Do not switch branches or discard changes to make it pass.
 - `--replace` moves a copy to `~/.skills-sync-backup/`. Say where it is.
 - By default the script uses the assistants that have a folder in the home directory. To choose, pass each skills folder with `--target` (`-Target`). Repeat `--target` or `--replace` for several paths; in PowerShell, separate them with commas. An assistant that reads two of these folders shows each skill twice: ask which one to keep.
+
+If the user has the session-start hook of the README, it runs `--apply` in each new session. Read its result in `~/.claude/skills-sync.log` when a skill is missing or out of date.
 
 End with the states after the change. A new skill can need a new session to appear.
