@@ -78,6 +78,25 @@ try {
     catch { Assert 'changes reason' ("$_" -like '*has changes*') }
     Remove-Item (Join-Path $repo 'untracked')
 
+    try { $out = Invoke-Sync @{ NoPull = $true; Replace = (Join-Path $claude 'typo') }; Assert 'unknown replace path stops' $false }
+    catch { Assert 'unknown replace reason' ("$_" -like '*not an installed skill*') }
+
+    $upstream = Join-Path $tmp 'upstream'
+    git -c core.autocrlf=false clone -q $repo $upstream
+    git -C $repo remote add origin $upstream
+    git -C $repo fetch -q origin
+    git -C $repo branch -q --set-upstream-to=origin/main main
+    Add-Content (Join-Path $upstream 'skills/session-review/SKILL.md') 'pulled'
+    git -C $upstream -c core.autocrlf=false -c user.name=t -c user.email=t@example.test commit -qam update
+    $out = Invoke-Sync @{ Apply = $true }
+    Assert 'apply pulls the clone' ((Get-Content (Join-Path $review 'SKILL.md')) -contains 'pulled')
+
+    Remove-Link $review
+    git -C $repo remote set-url origin (Join-Path $tmp 'missing')
+    try { Invoke-Sync @{ Apply = $true } | Out-Null; Assert 'failed pull is an error' $false }
+    catch { Assert 'failed pull reason' ("$_" -like '*git pull failed*') }
+    Assert 'failed pull still links' (Test-Path $review)
+
     git -C $repo rm -rq skills/session-review
     Save-Commit remove
     $out = Invoke-Sync

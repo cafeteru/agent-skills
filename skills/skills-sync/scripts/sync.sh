@@ -6,7 +6,7 @@ set -eu
 die() { echo "error: $*" >&2; exit 1; }
 
 main() {
-    apply=0 pull=1 repo='' targets='' replace=''
+    apply=0 pull=1 pull_failed=0 repo='' targets='' replace=''
     nl='
 '
     while [ $# -gt 0 ]; do
@@ -36,7 +36,7 @@ main() {
         branch=$(git -C "$repo" branch --show-current)
         [ "$branch" = main ] || die "the clone is on '$branch', not main"
         [ -z "$(git -C "$repo" status --porcelain)" ] || die "the clone has changes"
-        [ $pull = 0 ] || git -C "$repo" pull --ff-only --quiet || die "git pull failed"
+        [ $pull = 0 ] || git -C "$repo" pull --ff-only --quiet || pull_failed=1
     fi
 
     if [ -z "$targets" ]; then
@@ -50,6 +50,9 @@ main() {
     echo "clone: $repo"
     set -f
     IFS=$nl
+    for path in $replace; do
+        known "$path" || die "not an installed skill: $path (nothing replaced)"
+    done
     for target in $targets; do
         set +f
         if [ -d "$target" ] && [ "$(cd "$target" && pwd -P)" = "$repo/skills" ]; then
@@ -61,12 +64,25 @@ main() {
             sync_one "$source" "$target/${source##*/}"
         done
         for dest in "$target"/*; do
-            [ -L "$dest" ] && [ ! -e "$dest" ] || continue
-            case $(readlink "$dest") in "$repo"/skills/*) ;; *) continue ;; esac
+            stale "$dest" || continue
             if wanted "$dest"; then rm "$dest"; echo "removed       $dest"
             else echo "stale         $dest"; fi
         done
     done
+    # The links are useful without the update, but the user must know.
+    [ $pull_failed = 0 ] || die "git pull failed: the skills can be out of date"
+}
+
+# A link to a skill that the clone no longer has.
+stale() {
+    [ -L "$1" ] && [ ! -e "$1" ] || return 1
+    case $(readlink "$1") in "$repo"/skills/*) return 0 ;; *) return 1 ;; esac
+}
+
+# A path that --replace can act on: a skill of the clone, or a stale link, in a target.
+known() {
+    case "$nl$targets" in *"$nl${1%/*}$nl"*) ;; *) return 1 ;; esac
+    [ -f "$repo/skills/${1##*/}/SKILL.md" ] || stale "$1"
 }
 
 wanted() {
