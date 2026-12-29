@@ -47,6 +47,36 @@ Keep the clone on `main` and do not move it. To update, ask your assistant to sy
 
 If your assistant does not find a linked skill, copy the folder instead, and copy it again after each update.
 
+### Update at the start of each session
+
+We recommend this, so that you always work with the latest version. In Claude Code, add a hook to `~/.claude/settings.json`, next to the settings that you already have. Change the path if your clone is not in your home folder:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "GIT_TERMINAL_PROMPT=0 sh \"$HOME/agent-skills/skills/skills-sync/scripts/sync.sh\" --apply > \"$HOME/.claude/skills-sync.log\" 2>&1 || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+This is for Linux, macOS and Termux. On Windows, run `sync.ps1 -Apply` in the hook instead.
+
+- It uses no tokens: Claude Code runs the script, and the output goes to `~/.claude/skills-sync.log`.
+- If the update fails, for example without network, the session starts with the version that you have. The log says why.
+- A new skill can need one more session to appear.
+- It installs what is merged in `main` without asking you. If you prefer to review the changes first, update by hand.
+
 ## Use
 
 The assistant loads a skill when the task matches its description. In Claude Code you can also run it by name, such as `/session-review`.
