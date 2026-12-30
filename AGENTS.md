@@ -17,4 +17,4 @@ for t in tests/*.test.sh; do sh "$t" || exit 1; done
 pwsh -File tests/skills-sync.test.ps1
 ```
 
-On Windows, the `sh` test of `skills-sync` is skipped. CI runs all tests on Linux, macOS and Windows.
+On Windows, the `sh` test of `skills-sync` is skipped. CI runs all tests on Linux and Windows.
