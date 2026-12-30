@@ -19,7 +19,7 @@ Use this for a change that crosses an API, event, database or legacy-system boun
 - For events, verify topic, key and ordering, schema, consumer group, retries, replay and side effects. Assume at-least-once delivery unless proven otherwise: consumers must handle duplicates.
 - A connected consumer is not proof of processing. Check processed records and lag over a period; missing lag data is not zero.
 - Idempotency must protect the side effect, not only accept a key or header.
-- After a timeout or an ambiguous error, the outcome of an external call is unknown, not failed. Check how callers retry before changing errors.
+- After a timeout or an ambiguous error, the outcome of an external call is unknown, not failed. Check how callers retry before changing errors. An accepted request is not a delivered one: confirm the final effect.
 - Trace operations that look read-only through persistence and downstream calls before treating them as safe.
 - When old and new versions must coexist, define how long, and how you will know that the old one is unused.
 
@@ -42,6 +42,6 @@ Check the project's migration tool, table size, locks and deployment overlap bef
 
 ## 5. Challenge the result
 
-Before finishing a public contract, data migration or legacy change, review the diff again as if someone else had written it. Look for consumers not listed, failures while two versions run, duplicate side effects, data loss and gaps in the rollback.
+Before finishing a public contract, data migration or legacy change, review the diff again as if someone else had written it. Look for consumers not listed, failures while two versions run, duplicate side effects, data loss and gaps in the rollback. A second reviewer's findings are evidence to check against the code, not a verdict. Never send code, logs or data to an external service or model without the user's approval.
 
 Report the consumers checked and not checked, the deployment order, the recovery plan and the open risks. Do not present an unresolved risk as solved.
