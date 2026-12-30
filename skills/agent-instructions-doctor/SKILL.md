@@ -23,7 +23,7 @@ Read linked files when a finding depends on them. Skip dependencies, build outpu
 1. **Discovery:** each skill has valid metadata, its name matches its folder, and its description says when to use it. Registries and indexes list what exists, and nothing else.
 2. **References:** links, anchors, scripts, commands and paths exist. Run the repository's own checks for this, if it has any and they change nothing.
 3. **Conflicts:** compare files that cover the same topic. Look for different rules on approvals, destructive commands, secrets, environments, and which source wins.
-4. **Duplicates:** the same rule in several files, or copies that already differ. Say which one should stay.
+4. **Duplicates:** the same rule in several files, or copies that already differ. Say which one should stay. A skill copied from a shared one, or with the name of a personal or plugin skill, can drift or hide the other: compare it with its source and list the fixes to port either way.
 5. **Safety:** credentials or personal data in the files, rules that skip an approval, and permissions wider than the task needs. Never print a secret: give its file and line.
 6. **Stale text:** versions, dates, names and commands that the code contradicts. Check against the code, not against another document.
 7. **Cost:** files loaded in every session that hold details for only one kind of task.
