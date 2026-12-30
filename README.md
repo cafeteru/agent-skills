@@ -109,7 +109,7 @@ With `session-review`, lessons about a project stay in that project. Lessons abo
 
 ## Tests
 
-Each skill has tests in `tests/`. CI runs them on Linux, macOS and Windows. The rules to add or change a skill are in [AGENTS.md](AGENTS.md).
+Each skill has tests in `tests/`. CI runs them on Linux and Windows. The rules to add or change a skill are in [AGENTS.md](AGENTS.md).
 
 ## License
 
