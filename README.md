@@ -72,7 +72,28 @@ We recommend this, so that you always work with the latest version. In Claude Co
 
 This is for Linux, macOS and Termux. On Windows, run `sync.ps1 -Apply` in the hook instead.
 
-- It uses no tokens: Claude Code runs the script, and the output goes to `~/.claude/skills-sync.log`.
+In GitHub Copilot CLI, add a file `skills-sync.json` to the folder of user hooks: `~/.copilot/hooks/`, or `%USERPROFILE%\.copilot\hooks\` on Windows. Copilot runs the `bash` command on Linux, macOS and Termux, and the `powershell` command on Windows:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "sh \"$HOME/agent-skills/skills/skills-sync/scripts/sync.sh\" --apply > \"$HOME/.copilot/skills-sync.log\" 2>&1 || true",
+        "powershell": "pwsh -NoProfile -File \"$HOME\\agent-skills\\skills\\skills-sync\\scripts\\sync.ps1\" -Apply *> \"$HOME\\.copilot\\skills-sync.log\"; exit 0",
+        "env": { "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes" },
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
+```
+
+With Windows PowerShell only, replace `pwsh -NoProfile` with `powershell -NoProfile -ExecutionPolicy Bypass`. If `COPILOT_HOME` is set, the folder is `$COPILOT_HOME/hooks/`. With the Copilot session sandbox on, the hook runs inside it and can lack access to the clone or to the skill folders.
+
+- It uses no tokens: the assistant runs the script, and the output goes to `skills-sync.log` in its folder.
 - It never asks for a password or to trust a host: an SSH key with a passphrase must be in your SSH agent.
 - If the update fails, for example without network, the session starts with the version that you have. The log says why.
 - A new skill can need one more session to appear.
@@ -81,6 +102,8 @@ This is for Linux, macOS and Termux. On Windows, run `sync.ps1 -Apply` in the ho
 ## Use
 
 The assistant loads a skill when the task matches its description. In Claude Code you can also run it by name, such as `/session-review`.
+
+A project can have its own skill with the same name as one of these. In GitHub Copilot CLI, the project's skill then wins inside that repository; `copilot skill list` shows which one is active.
 
 With `session-review`, lessons about a project stay in that project. Lessons about the skill itself come back here as pull requests, one per lesson, which you review and merge.
 
