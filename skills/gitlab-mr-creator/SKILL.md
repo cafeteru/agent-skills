@@ -44,7 +44,7 @@ Write the description to a temporary file outside the repository, which avoids q
 - Leave out credentials, personal data and internal details that the readers of the project should not see.
 - Use `Closes` or `Resolves` with an issue only when merging must close it.
 
-Show the user the host, project, branches, title, description, assignee and reviewers. Get explicit approval for the push and for the merge request.
+Show the user the host, project, branches, title, description, assignee and reviewers. Get explicit approval for the push and for the merge request. A request to create the merge request already approves both; show these details with the result.
 
 ## 3. Create
 
