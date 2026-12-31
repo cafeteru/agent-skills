@@ -14,6 +14,7 @@ git merge-tree --write-tree --name-only HEAD origin/<target>
 Leave out credentials, personal data and internal details
 Get explicit approval for the push and for the merge request.
 Never force a push, use `--auto-merge` or merge, unless the user asks
+Before renaming or deleting a branch, check that it has no pending or running pipelines.
 RULES
 
 [ $failed = 0 ] && echo "ok gitlab-mr-creator"
