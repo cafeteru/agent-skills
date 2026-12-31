@@ -99,6 +99,26 @@ With Windows PowerShell only, replace `pwsh -NoProfile` with `powershell -NoProf
 - A new skill can need one more session to appear.
 - It installs what is merged in `main` without asking you. If you prefer to review the changes first, update by hand.
 
+## Global instructions (optional)
+
+[instructions/global.md](instructions/global.md) holds the rules that the author wants in all projects. Read it first. To add it to Claude Code, GitHub Copilot CLI and Google Antigravity, run the sync script with one more option:
+
+```sh
+sh agent-skills/skills/skills-sync/scripts/sync.sh --apply --instructions
+```
+
+```powershell
+pwsh -File agent-skills\skills\skills-sync\scripts\sync.ps1 -Apply -Instructions
+```
+
+| Assistant | File |
+| --- | --- |
+| Claude Code | `~/.claude/CLAUDE.md` |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` |
+| Google Antigravity | `~/.gemini/GEMINI.md` |
+
+The script writes only between the `agent-skills:start` and `agent-skills:end` lines, and keeps the rest of the file. To keep the rules up to date, add the same option to the session-start hook. To remove them, delete those lines and what is between them, and remove the option.
+
 ## Use
 
 The assistant loads a skill when the task matches its description. In Claude Code you can also run it by name, such as `/session-review`.

@@ -22,7 +22,7 @@ check() { # label, command
 }
 
 mkdir -p "$repo" "$claude" "$tmp/other" "$tmp/bin"
-cp -R "$src/skills" "$repo/"
+cp -R "$src/skills" "$src/instructions" "$repo/"
 git -C "$repo" init -q
 git -C "$repo" symbolic-ref HEAD refs/heads/main
 commit init
@@ -92,6 +92,39 @@ out=$(run)
 expect stale stale "$claude/session-review"
 out=$(run --no-pull --replace "$claude/session-review")
 expect "remove stale" removed "$claude/session-review"
+
+global=$home/.claude/CLAUDE.md
+printf 'mine\n' > "$global"
+git -C "$repo" remote remove origin
+out=$(run --apply --no-pull)
+check "instructions need the option" test "$(cat "$global")" = mine
+out=$(run --instructions)
+expect "instructions check" missing "$global"
+check "instructions check changes nothing" test "$(cat "$global")" = mine
+out=$(run --instructions --apply --no-pull)
+expect "instructions write" written "$global"
+check "instructions keep the user text" grep -q '^mine$' "$global"
+check "instructions are added" grep -q '^## Code comments$' "$global"
+out=$(run --instructions --apply --no-pull)
+expect "instructions twice" ok "$global"
+echo after >> "$global"
+echo 'new rule' >> "$repo/instructions/global.md"
+commit rule
+out=$(run --instructions)
+expect "instructions change" outdated "$global"
+out=$(run --instructions --apply --no-pull)
+expect "instructions update" updated "$global"
+check "update adds the rule" grep -q '^new rule$' "$global"
+check "update keeps the text before" grep -q '^mine$' "$global"
+check "update keeps the text after" grep -q '^after$' "$global"
+check "one block" test "$(grep -c 'agent-skills:start' "$global")" = 1
+cp "$repo/instructions/global.md" "$global"
+out=$(run --instructions --apply --no-pull)
+check "same unmarked text is not repeated" test "$(grep -c '^## Code comments$' "$global")" = 1
+printf '<!-- agent-skills:start -->\nmine\n' > "$global"
+out=$(run --instructions --apply --no-pull)
+expect "broken markers" broken "$global"
+check "broken file is not touched" test "$(wc -l < "$global")" -eq 2
 
 [ $failed = 0 ] && echo "ok skills-sync.sh"
 exit $failed
