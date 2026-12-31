@@ -105,6 +105,7 @@ out=$(run --instructions --apply --no-pull)
 expect "instructions write" written "$global"
 check "instructions keep the user text" grep -q '^mine$' "$global"
 check "instructions are added" grep -q '^## Code comments$' "$global"
+check "no signatures rule is added" grep -q '^## No AI signatures$' "$global"
 out=$(run --instructions --apply --no-pull)
 expect "instructions twice" ok "$global"
 echo after >> "$global"
