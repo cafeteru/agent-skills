@@ -7,6 +7,7 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 | [agent-instructions-doctor](skills/agent-instructions-doctor/SKILL.md) | Audits the instructions and skills that a repository gives to assistants, and reports problems without editing. |
 | [agent-task-brief](skills/agent-task-brief/SKILL.md) | Writes a self-contained brief to hand a task to another agent, with its scope, done criteria and stop conditions. |
 | [controlled-load-testing](skills/controlled-load-testing/SKILL.md) | Prepares and runs load tests with an approved profile, a rate cap and stop conditions. |
+| [gitlab-mr-autofix](skills/gitlab-mr-autofix/SKILL.md) | Watches a GitLab merge request with `glab` and fixes pipeline failures, conflicts and review comments. |
 | [gitlab-mr-creator](skills/gitlab-mr-creator/SKILL.md) | Opens a GitLab merge request with `glab`, after checking conflicts and the exact changes. |
 | [service-contracts-and-migrations](skills/service-contracts-and-migrations/SKILL.md) | Guides changes to APIs, events and database schemas so that they do not break their consumers. |
 | [session-review](skills/session-review/SKILL.md) | At the end of a session, proposes improvements to the project's skills and instruction files, and to itself. It edits nothing until you choose. |
