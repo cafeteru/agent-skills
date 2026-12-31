@@ -65,3 +65,5 @@ Never force a push, use `--auto-merge` or merge, unless the user asks for it for
 Run `glab mr view <number> --output json`, and check `state`, `has_conflicts`, `detailed_merge_status` and the target branch. GitLab can take a few seconds to calculate them.
 
 Give the user the link and the real state. An open merge request is not a passing pipeline, and a passing pipeline is not a deployment. Delete the temporary file.
+
+Before renaming or deleting a branch, check that it has no pending or running pipelines. Jobs of later stages fetch the branch again and fail with `couldn't find remote ref`.
