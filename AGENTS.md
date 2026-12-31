@@ -1,6 +1,7 @@
 # Instructions for this repository
 
 - This repository is public. Skills must work in any project: no company names, hosts, IPs, accounts or internal links.
+- `instructions/global.md` is copied into the global instructions of each machine that opts in: keep it short and general, with no company names, hosts, accounts or internal links.
 - When adapting a skill from another repository, rewrite it without its history, and ask the user to confirm that it can be published.
 - Installed skills link to the main clone: keep it on `main` and make changes in a separate worktree.
 - Add each new skill to the table in `README.md`.

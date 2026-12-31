@@ -1,6 +1,6 @@
 ---
 name: skills-sync
-description: Use when the user wants to install, update or check the skills of the agent-skills repository on this machine, for example after merging a pull request there, or when a skill is missing or out of date.
+description: Use when the user wants to install, update or check the skills or global instructions of the agent-skills repository on this machine, for example after merging a pull request there, or when a skill or rule is missing or out of date.
 ---
 
 # Skills sync
