@@ -27,7 +27,7 @@ function Remove-Link($Path) { (Get-Item -LiteralPath $Path -Force).Delete() }
 
 try {
     New-Item -ItemType Directory -Force $repo, $claude, (Join-Path $tmp 'other') | Out-Null
-    Copy-Item -Recurse (Join-Path $src 'skills') $repo
+    Copy-Item -Recurse (Join-Path $src 'skills'), (Join-Path $src 'instructions') $repo
     git -C $repo init -q
     git -C $repo symbolic-ref HEAD refs/heads/main
     Save-Commit init
@@ -103,6 +103,38 @@ try {
     Assert-State stale stale $review
     $out = Invoke-Sync @{ NoPull = $true; Replace = $review }
     Assert-State 'remove stale' removed $review
+
+    $global = Join-Path $userHome '.claude/CLAUDE.md'
+    Set-Content $global 'mine'
+    git -C $repo remote remove origin
+    $out = Invoke-Sync @{ Apply = $true; NoPull = $true }
+    Assert 'instructions need the option' ((Get-Content $global -Raw).Trim() -eq 'mine')
+    $out = Invoke-Sync @{ Instructions = $true }
+    Assert-State 'instructions check' missing 'CLAUDE.md'
+    Assert 'instructions check changes nothing' ((Get-Content $global -Raw).Trim() -eq 'mine')
+    $both = @{ Instructions = $true; Apply = $true; NoPull = $true }
+    $out = Invoke-Sync $both
+    Assert-State 'instructions write' written 'CLAUDE.md'
+    Assert 'instructions keep the user text' ((Get-Content $global) -contains 'mine')
+    Assert 'instructions are added' ((Get-Content $global) -contains '## Code comments')
+    $out = Invoke-Sync $both
+    Assert-State 'instructions twice' ok 'CLAUDE.md'
+    Add-Content $global 'after'
+    Add-Content (Join-Path $repo 'instructions/global.md') 'new rule'
+    Save-Commit rule
+    $out = Invoke-Sync @{ Instructions = $true }
+    Assert-State 'instructions change' outdated 'CLAUDE.md'
+    $out = Invoke-Sync $both
+    Assert-State 'instructions update' updated 'CLAUDE.md'
+    foreach ($line in 'new rule', 'mine', 'after') { Assert "update has $line" ((Get-Content $global) -contains $line) }
+    Assert 'one block' (@(Get-Content $global | Where-Object { $_ -like '*agent-skills:start*' }).Count -eq 1)
+    Copy-Item (Join-Path $repo 'instructions/global.md') $global
+    $out = Invoke-Sync $both
+    Assert 'same unmarked text is not repeated' (@(Get-Content $global | Where-Object { $_ -eq '## Code comments' }).Count -eq 1)
+    Set-Content $global '<!-- agent-skills:start -->', 'mine'
+    $out = Invoke-Sync $both
+    Assert-State 'broken markers' broken 'CLAUDE.md'
+    Assert 'broken file is not touched' (@(Get-Content $global).Count -eq 2)
 }
 finally {
     # Delete the links first, so that nothing follows them.

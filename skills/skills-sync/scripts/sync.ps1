@@ -3,6 +3,7 @@
 param(
     [switch]$Apply,
     [switch]$NoPull,
+    [switch]$Instructions,
     [string]$Repo,
     [string[]]$Target,
     [string[]]$Replace = @(),
@@ -47,6 +48,34 @@ function New-SkillLink([string]$Source, [string]$Dest) {
     $type = if ($env:OS -eq 'Windows_NT') { 'Junction' } else { 'SymbolicLink' }
     New-Item -ItemType $type -Path $Dest -Target $Source | Out-Null
     "linked        $Dest"
+}
+
+function Sync-Instructions([string]$Path) {
+    $start = '<!-- agent-skills:start -->'
+    $end = '<!-- agent-skills:end -->'
+    $wanted = [IO.File]::ReadAllText($instructionSource).Replace("`r`n", "`n").TrimEnd("`n")
+    $raw = if (Test-Path -LiteralPath $Path) { [IO.File]::ReadAllText($Path) } else { '' }
+    $newline = if ($raw.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $text = $raw.Replace("`r`n", "`n")
+    $lines = $text.Split("`n")
+    $markers = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -ceq $start -or $lines[$i] -ceq $end) { $i } })
+    $block = "$start`n$wanted`n$end"
+    if ($markers.Count -eq 0) {
+        $state, $doneState = 'missing', 'written'
+        $keep = $text.TrimEnd("`n")
+        $result = if ($keep -ceq '' -or $keep -ceq $wanted) { "$block`n" } else { "$keep`n`n$block`n" }
+    } elseif ($markers.Count -eq 2 -and $lines[$markers[0]] -ceq $start -and $lines[$markers[1]] -ceq $end) {
+        $state, $doneState = 'outdated', 'updated'
+        $before = @($lines | Select-Object -First $markers[0])
+        $after = @($lines | Select-Object -Skip ($markers[1] + 1))
+        $result = (@($before) + $block.Split("`n") + @($after)) -join "`n"
+        if ($result -ceq $text) { return "ok            $Path" }
+    } else {
+        return "broken        $Path"
+    }
+    if (-not $Apply) { return '{0,-13} {1}' -f $state, $Path }
+    [IO.File]::WriteAllText($Path, $result.Replace("`n", $newline))
+    '{0,-13} {1}' -f $doneState, $Path
 }
 
 # A link to a skill that the clone no longer has.
@@ -134,6 +163,14 @@ foreach ($folder in $Target) {
         if (-not (Test-Stale $entry)) { continue }
         if (Test-Wanted $entry.FullName) { Remove-SkillLink $entry.FullName; "removed       $($entry.FullName)" }
         else { "stale         $($entry.FullName)" }
+    }
+}
+if ($Instructions) {
+    $instructionSource = Join-Path $Repo 'instructions/global.md'
+    if (-not (Test-Path $instructionSource)) { throw 'no instructions/global.md in the clone' }
+    foreach ($name in '.claude/CLAUDE.md', '.copilot/copilot-instructions.md', '.gemini/GEMINI.md') {
+        $file = [IO.Path]::GetFullPath((Join-Path $UserHome $name))
+        if (Test-Path (Split-Path $file)) { Sync-Instructions $file }
     }
 }
 # The links are useful without the update, but the user must know.

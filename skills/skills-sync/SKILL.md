@@ -1,6 +1,6 @@
 ---
 name: skills-sync
-description: Use when the user wants to install, update or check the skills of the agent-skills repository on this machine, for example after merging a pull request there, or when a skill is missing or out of date.
+description: Use when the user wants to install, update or check the skills or global instructions of the agent-skills repository on this machine, for example after merging a pull request there, or when a skill or rule is missing or out of date.
 ---
 
 # Skills sync
@@ -37,6 +37,12 @@ Show the user the result and what you intend to run.
 - `--apply` pulls the clone and then links what is missing. It needs the clone on `main` with no changes. If the pull fails, it links the skills of the current version and ends with an error. In any failure, report why. Do not switch branches or discard changes to make it pass.
 - `--replace` moves a copy to `~/.skills-sync-backup/`. Say where it is.
 - By default the script uses the assistants that have a folder in the home directory. To choose, pass each skills folder with `--target` (`-Target`). Repeat `--target` or `--replace` for several paths; in PowerShell, separate them with commas. An assistant that reads two of these folders shows each skill twice: ask which one to keep.
+
+## Global instructions
+
+`instructions/global.md` of the clone holds rules for all projects. Add `--instructions` (`-Instructions`) only when the user wants those rules on this machine. It handles the global file of each assistant found in the home directory, also when you give `--target`.
+
+The script writes only between the `agent-skills:start` and `agent-skills:end` lines. `missing` and `outdated` change with `--apply`. For `broken`, show the file and ask the user to fix the marker lines.
 
 If the user has the session-start hook of the README, it runs `--apply` in each new session. Read its result in `~/.claude/skills-sync.log` when a skill is missing or out of date.
 
