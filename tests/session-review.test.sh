@@ -13,6 +13,7 @@ Push or open a pull request only when the user asks.
 Never include credentials or personal data
 Push and open it only after the user agrees.
 Never merge it.
+If this session was already reviewed, cover only what happened since then.
 use a short list instead of a table or a wide code block.
 RULES
 
