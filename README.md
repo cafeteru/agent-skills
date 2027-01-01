@@ -9,6 +9,7 @@ Skills for AI coding assistants that work in any project. Each one is a folder i
 | [controlled-load-testing](skills/controlled-load-testing/SKILL.md) | Prepares and runs load tests with an approved profile, a rate cap and stop conditions. |
 | [gitlab-mr-autofix](skills/gitlab-mr-autofix/SKILL.md) | Watches a GitLab merge request with `glab` and fixes pipeline failures, conflicts and review comments. |
 | [gitlab-mr-creator](skills/gitlab-mr-creator/SKILL.md) | Opens a GitLab merge request with `glab`, after checking conflicts and the exact changes. |
+| [graphify-code-navigation](skills/graphify-code-navigation/SKILL.md) | Finds callers, tests and the impact of a change with a local Graphify graph, kept fresh in each worktree. |
 | [service-contracts-and-migrations](skills/service-contracts-and-migrations/SKILL.md) | Guides changes to APIs, events and database schemas so that they do not break their consumers. |
 | [session-handoff](skills/session-handoff/SKILL.md) | Writes a one-page handoff of a long session, so that a new chat continues with a clean context, and resumes from it. |
 | [session-review](skills/session-review/SKILL.md) | At the end of a session, proposes improvements to the project's skills and instruction files, and to itself. It edits nothing until you choose. |
