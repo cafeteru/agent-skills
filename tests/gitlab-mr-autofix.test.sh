@@ -12,6 +12,9 @@ mkdir "$tmp/bin"
 cat >"$tmp/bin/glab" <<'FAKE'
 #!/bin/sh
 [ -f "$FAKE/broken" ] && exit 1
+for arg in "$@"; do
+    [ "$arg" != --jq ] || { echo "unknown flag: --jq." >&2; exit 1; }
+done
 case "$2" in
     */discussions*) cat "$FAKE/notes" ;;
     *) cat "$FAKE/mr" ;;
@@ -22,32 +25,42 @@ FAKE=$tmp
 PATH=$tmp/bin:$PATH
 export FAKE PATH
 
+mr() {
+    printf '{"description":"two\\nlines","state":"%s","has_conflicts":%s,"sha":"%s","head_pipeline":{"status":"%s","id":%s}}\n' "$@" >"$tmp/mr"
+}
+notes() {
+    printf '[{"notes":[{"id":99,"system":true}]}]\n' >"$tmp/notes"
+    for id in "$@"; do
+        printf '[{"notes":[{"id":%s,"system":false,"resolvable":true,"resolved":false}]}]\n' "$id" >>"$tmp/notes"
+    done
+}
+
 expect() {
     got=$(sh "$watch" 7 --state "$tmp/state" --interval 1 --timeout 0 2>&1)
     [ "$got" = "$2" ] || { echo "FAIL gitlab-mr-autofix: $1: got '$got', want '$2'"; failed=1; }
 }
 
-: >"$tmp/notes"
-echo "opened false abc running 10" >"$tmp/mr"
+notes
+mr opened false abc running 10
 expect "running pipeline" "EVENT timeout"
-echo "opened false abc failed 10" >"$tmp/mr"
+mr opened false abc failed 10
 expect "failure" "EVENT pipeline_failed pipeline=10"
 expect "same failure again" "EVENT timeout"
-echo "opened false abc running 10" >"$tmp/mr"
+mr opened false abc running 10
 expect "retried job" "EVENT timeout"
-echo "opened false abc failed 10" >"$tmp/mr"
+mr opened false abc failed 10
 expect "failure after a retry" "EVENT pipeline_failed pipeline=10"
-echo "opened true abc failed 10" >"$tmp/mr"
+mr opened true abc failed 10
 expect "conflicts" "EVENT conflicts sha=abc"
-printf '1\n2\n' >"$tmp/notes"
+notes 1 2
 expect "comments" "EVENT comments notes=1,2"
 expect "same comments again" "EVENT timeout"
-printf '1\n2\n3\n' >"$tmp/notes"
+notes 1 2 3
 sh "$watch" 7 --state "$tmp/state" --mark >/dev/null
 expect "marked reply" "EVENT timeout"
-echo "opened false def success 11" >"$tmp/mr"
+mr opened false def success 11
 expect "success" "EVENT pipeline_success pipeline=11"
-echo "merged false def success 11" >"$tmp/mr"
+mr merged false def success 11
 expect "merged" "EVENT merged"
 touch "$tmp/broken"
 got=$(sh "$watch" 7 --state "$tmp/state" --interval 0 2>&1)

@@ -3,6 +3,7 @@
 # It only reads from GitLab. What it has already reported is kept in a state file,
 # so that running it again does not report the same thing twice.
 set -u
+command -v jq >/dev/null || { echo "EVENT error: jq is not installed"; exit 1; }
 
 usage() {
     echo "usage: watch.sh <mr-iid> [--interval seconds] [--timeout seconds] [--state file] [--mark]" >&2
@@ -37,8 +38,10 @@ forget() {
 
 # Ids of the comments that are not resolved and were not written by GitLab itself.
 comments() {
-    glab api "projects/:id/merge_requests/$iid/discussions?per_page=100" --paginate \
-        --jq '.[].notes[] | select((.system | not) and ((.resolvable | not) or (.resolved | not))) | .id'
+    json=$(glab api "projects/:id/merge_requests/$iid/discussions?per_page=100" --paginate) || return 1
+    printf '%s\n' "$json" |
+        jq -r '.[].notes[] | select((.system | not) and ((.resolvable | not) or (.resolved | not))) | .id' |
+        tr -d '\r'
 }
 
 if [ $mark = 1 ]; then
@@ -50,12 +53,13 @@ fi
 
 elapsed=0 errors=0
 while :; do
-    if info=$(glab api "projects/:id/merge_requests/$iid" \
-        --jq '"\(.state) \(.has_conflicts) \(.sha) \(.head_pipeline.status // "none") \(.head_pipeline.id // 0)"') &&
+    if json=$(glab api "projects/:id/merge_requests/$iid") &&
+        info=$(printf '%s\n' "$json" |
+            jq -r '"\(.state) \(.has_conflicts) \(.sha) \(.head_pipeline.status // "none") \(.head_pipeline.id // 0)"') &&
         ids=$(comments); then
         errors=0
         # shellcheck disable=SC2086
-        set -- $info
+        set -- $(echo "$info" | tr -d '\r')
         mr=$1 conflicts=$2 sha=$3 status=$4 pipeline=$5
 
         if [ "$mr" != opened ]; then
