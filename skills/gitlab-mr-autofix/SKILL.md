@@ -5,7 +5,7 @@ description: Watch a GitLab merge request and fix its pipeline failures, merge c
 
 # GitLab merge request auto-fix
 
-Needs `glab`, signed in to the host of the repository, Git and a POSIX shell (on Windows, Git Bash). The project's own instructions win over this file.
+Needs `glab`, signed in to the host of the repository, Git, `jq` and a POSIX shell (on Windows, Git Bash). The project's own instructions win over this file.
 
 ## 1. Start
 
