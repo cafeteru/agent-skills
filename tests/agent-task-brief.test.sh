@@ -14,6 +14,7 @@ Never include credentials, personal data or internal hosts.
 Do not grant permissions that the user did not give.
 Do not invent model names, options or capabilities.
 Do not send the brief or start the task unless the user asks.
+Not for doing the task itself, or for continuing the same work in a new chat.
 RULES
 
 [ $failed = 0 ] && echo "ok agent-task-brief"
