@@ -1,6 +1,6 @@
 ---
 name: agent-task-brief
-description: Write a self-contained brief that hands a task to another AI agent or tool, with its scope, done criteria and stop conditions. Use when asked to write, fix or adapt a prompt for another assistant, a subagent or a new session. Not for doing the task itself.
+description: Write a self-contained brief that hands a task to another AI agent or tool, with its scope, done criteria and stop conditions. Use when asked to write, fix or adapt a prompt for another assistant, a subagent or a new session. Not for doing the task itself, or for continuing the same work in a new chat.
 ---
 
 # Agent task brief
