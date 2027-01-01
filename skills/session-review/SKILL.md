@@ -41,7 +41,7 @@ Find the instruction files that the project really has, then match:
 
 ## 3. Ask before editing
 
-Answer in the user's language. Show at most five proposals, the most useful first. Group small fixes to the same file into one. If more qualify, say how many are left and show them on request.
+Answer in the user's language. Show at most five proposals, the most useful first. Group small fixes to the same file into one. If more qualify, say how many are left and show them on request. On a narrow screen, such as a phone terminal, use a short list instead of a table or a wide code block.
 
 | # | File | Change | What happened in this session |
 | --- | --- | --- | --- |
