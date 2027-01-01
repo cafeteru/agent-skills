@@ -9,7 +9,7 @@ Turn what this session taught into better instructions for the next one. The pro
 
 ## 1. Collect the evidence
 
-Go through the session, including any summary of its earlier part, and look for:
+Go through the session, including any summary of its earlier part, and look for the signals below. If this session was already reviewed, cover only what happened since then.
 
 - **Corrections:** the user changed the approach, repeated an instruction or rejected a result.
 - **Wasted attempts:** a command, test or build failed for a reason that a note would have avoided.
