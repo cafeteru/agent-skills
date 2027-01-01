@@ -18,6 +18,7 @@ graphify update .
 - It builds the graph when there is none. It reads the code locally, without an LLM.
 - Do it even when `graphify-out/` exists. Each Git worktree has its own graph, and Graphify's git hooks skip linked worktrees, so the graph there can be missing or old.
 - If it refuses to write a graph with fewer nodes, check that the code was really removed, and then add `--force`.
+- For a repository that does not use Graphify, such as a clone that you only want to read, set `GRAPHIFY_OUT` to a folder outside it, for every command. The clone then stays unchanged.
 
 ## 2. Ask the narrowest question
 
@@ -39,6 +40,10 @@ graphify update .
 
 The graph can miss symbols and calls, and how many depends on the language. `callers` compares its answer with a text search only when ripgrep (`rg`) is installed; otherwise it prints a note.
 
+Calls through an interface are a common gap: `callers` of an implementation can be empty, and `chain` can report no path. Query the interface method or use `affected`, and split a chain at the interface.
+
+To install ripgrep on Windows, after asking: `winget install -e --id BurntSushi.ripgrep.MSVC`. Then restart the terminal or the assistant, so that it finds `rg`.
+
 Before you rename or delete something, or say that it is unused, confirm with a text search. Read the code before you edit it: the graph says where to look, not what the code does.
 
 ## 4. Protect data and instructions
@@ -47,6 +52,8 @@ Before you rename or delete something, or say that it is unused, confirm with a 
 - `graphify-out/` holds names and paths of the project. Check that Git ignores it before a commit.
 - `graphify extract` and `graphify label` can send content to an LLM provider. Ask first, and say which provider.
 - `graphify install`, `graphify hook install` and `graphify <assistant> install` write skills, instruction files or hooks. Ask first, and show what changed.
+- `graphify hook install` also adds a line to `.gitattributes`, which is usually tracked.
+- Git hooks live in `.git/hooks`, so they are installed once for each clone and machine. They do not refresh a graph that you keep outside the repository with `GRAPHIFY_OUT`.
 
 ## 5. Set it up in a project
 

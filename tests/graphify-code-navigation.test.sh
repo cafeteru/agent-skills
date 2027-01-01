@@ -16,6 +16,11 @@ Keep private data out of the graph
 Check that Git ignores it before a commit.
 can send content to an LLM provider. Ask first
 write skills, instruction files or hooks. Ask first
+Query the interface method or use `affected`
+set `GRAPHIFY_OUT` to a folder outside it, for every command
+which is usually tracked
+after asking: `winget install -e --id BurntSushi.ripgrep.MSVC`
+once for each clone and machine
 RULES
 
 [ $failed = 0 ] && echo "ok graphify-code-navigation"
