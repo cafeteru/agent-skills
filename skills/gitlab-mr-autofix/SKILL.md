@@ -45,6 +45,6 @@ After a fix, run the tests of the project that cover it, commit, `git push`, and
 - Stay within the change of the merge request. A failure that also happens in the target branch is not yours: report it.
 - Retry a job with `glab ci retry <job-id>` once, only when the log shows a problem of the runner or the network.
 - Never make a pipeline pass by skipping or deleting tests, allowing failure or changing what CI checks.
-- Never force a push, approve or enable auto-merge; merge (and clean up the branch/worktree) only when the user explicitly asks.
+- Never force a push, merge, approve or enable auto-merge. Only merge and clean up the branch/worktree when the user explicitly asks.
 - Ask before you post a reply or resolve a discussion. After you post one, run the script with `--mark`, so that your own reply is not reported.
 - After three failed attempts at the same job, stop and report what you tried.
