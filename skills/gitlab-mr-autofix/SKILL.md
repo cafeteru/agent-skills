@@ -32,7 +32,7 @@ The watch lasts as long as your session. Tell the user that it stops if they clo
 | `pipeline_failed` | `glab ci get --merge-request=<number> --status=failed --with-job-details`, then `glab ci trace <job-id>`. Fix the cause |
 | `conflicts` | Merge the target branch into the source branch and resolve. Ask when both sides changed the same behavior |
 | `comments` | `glab mr view <number> --unresolved`. Fix what is clearly right; ask about the rest |
-| `pipeline_success` | Tell the user. Watch again |
+| `pipeline_success` | Tell the user (and offer to merge and clean up the branch/worktree if the MR has no conflicts or unresolved threads). Watch again |
 | `pipeline_canceled`, `pipeline_manual` | Tell the user. Do not run or retry jobs that they did not ask for |
 | `merged`, `closed` | Tell the user and stop |
 | `timeout`, `error` | Tell the user and ask whether to go on |
@@ -45,6 +45,6 @@ After a fix, run the tests of the project that cover it, commit, `git push`, and
 - Stay within the change of the merge request. A failure that also happens in the target branch is not yours: report it.
 - Retry a job with `glab ci retry <job-id>` once, only when the log shows a problem of the runner or the network.
 - Never make a pipeline pass by skipping or deleting tests, allowing failure or changing what CI checks.
-- Never force a push, merge, approve or enable auto-merge.
+- Never force a push, merge, approve or enable auto-merge. Only merge and clean up the branch/worktree when the user explicitly asks.
 - Ask before you post a reply or resolve a discussion. After you post one, run the script with `--mark`, so that your own reply is not reported.
 - After three failed attempts at the same job, stop and report what you tried.
